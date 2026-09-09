@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Evaluación causal y Machine Learning — Guía del curso</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #F2F3EF;
+    --panel: #FFFFFF;
+    --ink: #15191B;
+    --ink-soft: #4E5A58;
+    --ink-faint: #7C8683;
+    --accent: #1F5D50;
+    --accent-soft: #E4ECE8;
+    --accent-warm: #93502A;
+    --line: #D8DBD2;
+    --serif: 'Fraunces', serif;
+    --sans: 'Inter', sans-serif;
+    --mono: 'IBM Plex Mono', monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: var(--accent); }
+  button { font: inherit; }
+
+  .shell {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    max-width: 1180px;
+    margin: 0 auto;
+    height: 100vh;
+  }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar {
+    height: 100vh;
+    overflow-y: auto;
+    padding: 2.2rem 1.5rem 2rem 0;
+    border-right: 1px solid var(--line);
+  }
+
+  .brand {
+    font-family: var(--serif);
+    font-size: 1.1rem;
+    font-weight: 500;
+    line-height: 1.3;
+    margin: 0 0 .3rem;
+  }
+
+  .brand-sub {
+    font-size: .8rem;
+    color: var(--ink-faint);
+    margin: 0 0 1.8rem;
+  }
+
+  .toc-module { margin-bottom: .2rem; }
+
+  .toc-module-title {
+    display: flex;
+    gap: .6rem;
+    align-items: baseline;
+    width: 100%;
+    font-size: .8rem;
+    font-weight: 600;
+    color: var(--ink);
+    background: none;
+    border: none;
+    text-align: left;
+    padding: .55rem .3rem;
+    margin: 0;
+    cursor: pointer;
+    border-radius: 3px;
+  }
+
+  .toc-module-title:hover { background: var(--accent-soft); }
+
+  .toc-module-title .chevron {
+    margin-left: auto;
+    color: var(--ink-faint);
+    font-size: .7rem;
+    transition: transform .18s ease;
+  }
+
+  .toc-module-title[aria-expanded="true"] .chevron { transform: rotate(90deg); color: var(--accent); }
+  .toc-module-title[aria-expanded="true"] { color: var(--accent); }
+
+  .toc-num { font-family: var(--mono); color: var(--accent); font-size: .78rem; }
+
+  .toc-concepts {
+    list-style: none;
+    margin: .1rem 0 .4rem;
+    padding: 0 0 0 1.35rem;
+    border-left: 1px solid var(--line);
+    overflow: hidden;
+    max-height: 0;
+    transition: max-height .22s ease;
+  }
+
+  .toc-module-title[aria-expanded="true"] + .toc-concepts { max-height: 20rem; }
+
+  .toc-concepts button {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    width: 100%;
+    padding: .3rem 0 .3rem .7rem;
+    font-size: .82rem;
+    color: var(--ink-soft);
+    background: none;
+    border: none;
+    border-left: 2px solid transparent;
+    margin-left: -1px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .toc-concepts button:hover { color: var(--accent); border-left-color: var(--accent); }
+
+  .toc-concepts button.is-open { color: var(--accent); font-weight: 500; }
+
+  .toc-concepts button .dot {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--ink-faint); flex: none;
+  }
+  .toc-concepts button.is-open .dot { background: var(--accent); }
+
+  .sidebar-source {
+    margin-top: 1.6rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+    font-size: .76rem;
+    color: var(--ink-faint);
+  }
+
+  /* ---------- Workspace (pestañas satélite) ---------- */
+  .workspace { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+
+  .tabbar {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    padding: .8rem .8rem 0;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+  }
+
+  .tab {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .55rem .7rem .55rem .9rem;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-bottom: none;
+    border-radius: 5px 5px 0 0;
+    font-size: .84rem;
+    color: var(--ink-soft);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .tab.active { background: var(--panel); color: var(--ink); font-weight: 500; }
+
+  .tab .tab-mod { font-family: var(--mono); font-size: .7rem; color: var(--accent); }
+
+  .tab .close {
+    border: none;
+    background: none;
+    color: var(--ink-faint);
+    font-size: .95rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: .1rem .2rem;
+    border-radius: 3px;
+  }
+  .tab .close:hover { color: var(--ink); background: var(--accent-soft); }
+
+  .panels { flex: 1; overflow-y: auto; background: var(--panel); }
+
+  .panel { display: none; padding: 3rem 3.5rem; max-width: 760px; }
+  .panel.active { display: block; }
+
+  .panel-eyebrow {
+    display: flex; align-items: center; gap: .6rem;
+    font-family: var(--mono); font-size: .78rem; color: var(--accent);
+    margin-bottom: .8rem;
+  }
+
+  .panel h1 {
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: 1.9rem;
+    margin: 0 0 1.6rem;
+    line-height: 1.2;
+  }
+
+  .panel-note {
+    color: var(--ink-faint);
+    font-size: .88rem;
+    margin: 0 0 1.6rem;
+    padding-bottom: 1.6rem;
+    border-bottom: 1px dashed var(--line);
+  }
+
+  .panel-editable {
+    min-height: 40vh;
+    outline: none;
+    font-size: 1.02rem;
+    color: var(--ink);
+  }
+
+  .panel-editable:empty::before {
+    content: attr(data-placeholder);
+    color: var(--ink-faint);
+  }
+
+  .empty-state {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-faint);
+    font-size: .95rem;
+    text-align: center;
+    padding: 2rem;
+  }
+  .empty-state p { max-width: 34ch; }
+
+  @media (max-width: 860px) {
+    .shell { grid-template-columns: 1fr; height: auto; }
+    .sidebar { height: auto; border-right: none; border-bottom: 1px solid var(--line); padding: 1.5rem 1.2rem 1rem; }
+    .workspace { height: auto; }
+    .panels { height: 60vh; }
+    .panel { padding: 2rem 1.3rem; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <nav class="sidebar" aria-label="Índice del curso" id="sidebar"></nav>
+
+  <div class="workspace">
+    <div class="tabbar" id="tabbar"></div>
+    <div class="panels" id="panels">
+      <div class="empty-state" id="emptyState">
+        <p>Elige un subtema en el panel de la izquierda para abrir su pestaña y empezar a escribir.</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const DATA = [
+    { id: "m1", num: "01", title: "Fundamentos y ML causal", topics: [
+      { id: "potential-outcomes", title: "Marco de resultados potenciales" },
+      { id: "identificacion", title: "Supuestos de identificación" },
+      { id: "predictive-vs-causal", title: "Predictive vs. Causal ML" },
+      { id: "ab-cuped", title: "A/B Testing y CUPED" },
+    ]},
+    { id: "m2", num: "02", title: "ML para estimación causal", topics: [
+      { id: "alta-dimensionalidad", title: "Alta dimensionalidad y regularización" },
+      { id: "dml", title: "Double/Debiased ML" },
+      { id: "cross-fitting", title: "Cross-fitting y ortogonalidad" },
+      { id: "dml-aplicaciones", title: "DML en IV, DiD y RD" },
+    ]},
+    { id: "m3", num: "03", title: "Heterogeneidad", topics: [
+      { id: "ate-cate", title: "ATE vs. CATE" },
+      { id: "meta-learners", title: "Meta-learners" },
+      { id: "causal-forest", title: "Causal Tree y Causal Forest" },
+      { id: "validacion-heterogeneidad", title: "Validación e interpretación" },
+    ]},
+    { id: "m4", num: "04", title: "Contrafactuales y datos", topics: [
+      { id: "contrafactuales", title: "Construcción de contrafactuales" },
+      { id: "synthetic-control", title: "Control Sintético y SDID" },
+      { id: "missing-data", title: "MCAR, MAR y MNAR" },
+      { id: "imputacion", title: "Imputación y sensibilidad" },
+    ]},
+    { id: "m5", num: "05", title: "De la evaluación a la decisión", topics: [
+      { id: "focalizacion", title: "Heterogeneidad y focalización" },
+      { id: "aipw-policy", title: "AIPW y Policy Learning" },
+      { id: "policy-trees", title: "Policy Trees" },
+      { id: "restricciones", title: "Asignación bajo restricciones" },
+      { id: "spillovers", title: "Spillovers en producción" },
+    ]},
+  ];
+
+  const STORAGE_KEY = "curso-causal-notas";
+  const notes = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+  let openTabs = [];
+  let activeId = null;
+
+  function saveNotes() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+  }
+
+  function findTopic(topicId) {
+    for (const mod of DATA) {
+      const t = mod.topics.find(t => t.id === topicId);
+      if (t) return { mod, topic: t };
+    }
+    return null;
+  }
+
+  function renderSidebar() {
+    const sidebar = document.getElementById("sidebar");
+    sidebar.innerHTML = `
+      <p class="brand">Evaluación causal &amp; Machine Learning</p>
+      <p class="brand-sub">Clic en un subtema para abrir su pestaña</p>
+      ${DATA.map((mod, i) => `
+        <div class="toc-module">
+          <button class="toc-module-title" aria-expanded="${i === 0 ? "true" : "false"}" data-mod="${mod.id}">
+            <span class="toc-num">${mod.num}</span> ${mod.title} <span class="chevron">▸</span>
+          </button>
+          <ul class="toc-concepts">
+            ${mod.topics.map(t => `
+              <li><button data-topic="${t.id}"><span class="dot"></span>${t.title}</button></li>
+            `).join("")}
+          </ul>
+        </div>
+      `).join("")}
+      <div class="sidebar-source">
+        Referencia base: <a href="https://matheusfacure.github.io/python-causality-handbook/01-Introduction-To-Causality.html" target="_blank" rel="noopener">Causal Inference for the Brave and True</a>
+      </div>
+    `;
+
+    sidebar.querySelectorAll(".toc-module-title").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const expanded = btn.getAttribute("aria-expanded") === "true";
+        btn.setAttribute("aria-expanded", String(!expanded));
+      });
+    });
+
+    sidebar.querySelectorAll(".toc-concepts button").forEach(btn => {
+      btn.addEventListener("click", () => openTab(btn.dataset.topic));
+    });
+  }
+
+  function openTab(topicId) {
+    if (!openTabs.includes(topicId)) openTabs.push(topicId);
+    activeId = topicId;
+    renderTabsAndPanels();
+  }
+
+  function closeTab(topicId, evt) {
+    evt.stopPropagation();
+    openTabs = openTabs.filter(id => id !== topicId);
+    if (activeId === topicId) {
+      activeId = openTabs.length ? openTabs[openTabs.length - 1] : null;
+    }
+    renderTabsAndPanels();
+  }
+
+  function renderTabsAndPanels() {
+    const tabbar = document.getElementById("tabbar");
+    const panelsEl = document.getElementById("panels");
+    const emptyState = document.getElementById("emptyState");
+
+    // sidebar highlight
+    document.querySelectorAll(".toc-concepts button").forEach(btn => {
+      btn.classList.toggle("is-open", btn.dataset.topic === activeId);
+    });
+
+    if (!openTabs.length) {
+      tabbar.innerHTML = "";
+      panelsEl.innerHTML = `<div class="empty-state"><p>Elige un subtema en el panel de la izquierda para abrir su pestaña y empezar a escribir.</p></div>`;
+      return;
+    }
+
+    tabbar.innerHTML = openTabs.map(id => {
+      const found = findTopic(id);
+      return `
+        <div class="tab ${id === activeId ? "active" : ""}" data-topic="${id}">
+          <span class="tab-mod">${found.mod.num}</span>
+          <span>${found.topic.title}</span>
+          <button class="close" data-close="${id}" aria-label="Cerrar pestaña">×</button>
+        </div>
+      `;
+    }).join("");
+
+    panelsEl.innerHTML = openTabs.map(id => {
+      const found = findTopic(id);
+      const content = notes[id] || "";
+      return `
+        <div class="panel ${id === activeId ? "active" : ""}" data-topic="${id}">
+          <div class="panel-eyebrow">Módulo ${found.mod.num} · ${found.mod.title}</div>
+          <h1>${found.topic.title}</h1>
+          <p class="panel-note">Pestaña en blanco — escribe directamente aquí. Se guarda en este navegador.</p>
+          <div class="panel-editable" contenteditable="true" data-placeholder="Empieza a escribir aquí..." data-topic="${id}">${content}</div>
+        </div>
+      `;
+    }).join("");
+
+    tabbar.querySelectorAll(".tab").forEach(tabEl => {
+      tabEl.addEventListener("click", (e) => {
+        if (e.target.closest(".close")) return;
+        activeId = tabEl.dataset.topic;
+        renderTabsAndPanels();
+      });
+    });
+    tabbar.querySelectorAll(".close").forEach(btn => {
+      btn.addEventListener("click", (e) => closeTab(btn.dataset.close, e));
+    });
+    panelsEl.querySelectorAll(".panel-editable").forEach(editable => {
+      editable.addEventListener("input", () => {
+        notes[editable.dataset.topic] = editable.innerHTML;
+        saveNotes();
+      });
+    });
+  }
+
+  renderSidebar();
+  renderTabsAndPanels();
+</script>
+</body>
+</html>
