@@ -13,11 +13,11 @@ title: "3.4 Validación e interpretación de heterogeneidad"
 ::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 65 minutos"}
 | Bloque | Minutos |
 |:--|--:|
-| Por qué validar | 10 |
+| Por qué validar | 5 |
 | Prueba de calibración | 10 |
 | GATES y CLAN | 15 |
 | TOC y RATE | 15 |
-| Interpretación | 5 |
+| Interpretación, SHAP y equidad | 10 |
 | Ejercicios | 10 |
 :::
 
@@ -414,6 +414,163 @@ Una nota sobre el azar: en Python, la regla aleatoria sale con un $t$ cercano a 
 
 ## Interpretación
 
+### ¿Por qué el modelo predice eso para esta persona?
+
+La importancia de variables describe al bosque completo. Para explicar **una** predicción se usan los **valores de Shapley** (SHAP) [@lundberg2017]. Reparten la diferencia entre el CATE de la persona $x$ y el promedio entre las variables:
+
+$$
+\hat\tau(x) = \underbrace{E[\hat\tau(X)]}_{\text{promedio}} + \sum_j \phi_j(x) .
+$$ {#eq-shap}
+
+La idea es simple. Toma un hogar al azar y cámbiale las variables una por una por las de $x$, en orden aleatorio. $\phi_j$ es cuánto cambia la predicción, en promedio, al cambiar la variable $j$.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+# Valores de Shapley por simulación: ¿cuánto aporta cada variable al CATE de UNA persona?
+modelo <- causal_forest(X, Yr, D, num.trees = 1000, seed = 75)
+set.seed(75); fondo <- X[sample(nrow(X), 400), ]                      # hogares con los que se compara
+shapley <- function(x, orden_n = nrow(fondo)) {
+  phi <- setNames(numeric(ncol(X)), names(X)); filas <- list(); ord <- replicate(orden_n, sample(ncol(X)))
+  for (i in 1:orden_n) { z <- fondo[i, ]; filas[[length(filas) + 1]] <- z        # parte de un hogar al azar
+    for (j in ord[, i]) { z[j] <- x[j]; filas[[length(filas) + 1]] <- z } }       # y le pone las variables de x, una a una
+  p <- matrix(predict(modelo, do.call(rbind, filas))$predictions, ncol(X) + 1)
+  for (i in 1:orden_n) phi[ord[, i]] <- phi[ord[, i]] + diff(p[, i]) / orden_n
+  phi
+}
+casos <- data.frame(age = c(30, 55), inc = c(20000, 80000), educ = c(12, 16), fsize = c(3, 2), marr = c(0, 1),
+                    twoearn = c(0, 1), db = 0, pira = c(0, 1), hown = c(0, 1))
+sh <- sapply(1:2, function(i) shapley(casos[i, ])); colnames(sh) <- c("joven_ingreso_bajo", "mayor_ingreso_alto")
+base <- mean(predict(modelo, fondo)$predictions)
+print(round(rbind(promedio = base, sh, `= CATE` = base + colSums(sh))))
+```
+
+```{.default .salida}
+         joven_ingreso_bajo mayor_ingreso_alto
+promedio               8242               8242
+age                   -2339               4375
+inc                   -4173               9874
+educ                    154              -1640
+fsize                   -91                593
+marr                     34                245
+twoearn                  48               -110
+db                      -68               -158
+pira                     15               -449
+hown                   -384                234
+= CATE                 1439              21206
+```
+
+## Python
+
+```python
+# Valores de Shapley por simulación: ¿cuánto aporta cada variable al CATE de UNA persona?
+fl, fe = [rf(25).set_params(oob_score=True).fit(X, v) for v in (Yr, D)]
+modelo = CausalForest(1000, min_samples_leaf=5, random_state=75, n_jobs=-1)
+modelo.fit(X, D - fe.oob_prediction_, Yr - fl.oob_prediction_)
+rng = np.random.default_rng(75); fondo = X[rng.choice(len(X), 400, replace=False)]   # hogares con los que se compara
+
+def shapley(x):
+    p, m = X.shape[1], len(fondo); orden = np.array([rng.permutation(p) for _ in range(m)])
+    Z = np.repeat(fondo[:, None, :], p + 1, axis=1)              # parte de un hogar al azar
+    for i in range(m):
+        for paso, j in enumerate(orden[i]): Z[i, paso + 1:, j] = x[j]   # y le pone las variables de x, una a una
+    v = modelo.predict(Z.reshape(-1, p)).reshape(m, p + 1); phi = np.zeros(p)
+    for i in range(m): phi[orden[i]] += np.diff(v[i]) / m
+    return phi
+
+casos = {"joven_ingreso_bajo": [30, 20000, 12, 3, 0, 0, 0, 0, 0], "mayor_ingreso_alto": [55, 80000, 16, 2, 1, 1, 0, 1, 1]}
+sh = pd.DataFrame({n: shapley(np.array(c, float)) for n, c in casos.items()}, index=cols)
+base = modelo.predict(fondo).mean()
+print(pd.concat([pd.DataFrame(base, ["promedio"], sh.columns), sh, (base + sh.sum()).to_frame("= CATE").T]).round(0).astype(int))
+```
+
+```{.default .salida}
+          joven_ingreso_bajo  mayor_ingreso_alto
+promedio                7269                7269
+age                    -1848                7145
+inc                    -3610               12296
+educ                     226                -754
+fsize                   -201                1442
+marr                      43                 374
+twoearn                  125                 187
+db                       -22                 237
+pira                     301                -340
+hown                    -333                 232
+= CATE                  1952               28089
+```
+:::
+
+Las filas suman el CATE de la última línea. Para el hogar joven, el ingreso y la edad restan cada uno varios miles de dólares frente al promedio. Para el hogar mayor, las mismas dos variables suman casi todo. Las demás aportan poco. Coincide con la importancia de 3.3, y ahora se ve también la **dirección** y el tamaño para cada caso.
+
+::: {.callout-warning title="SHAP explica el modelo, no el mundo"}
+Dice qué variables usó el bosque para llegar a su predicción. No dice que cambiarlas modificaría el efecto, ni que la predicción sea correcta. Valida primero y explica después.
+:::
+
+### ¿A quién deja por fuera la regla?
+
+Priorizar a quienes más se benefician maximiza el efecto total, pero puede concentrar el programa en quienes ya están mejor. Con cupo para el 30% de los hogares, comparamos cuatro reglas sobre la riqueza recortada:
+
+- **Mayor efecto:** el 30% con mayor CATE predicho.
+- **Paridad:** el mismo cupo, 30%, en la mitad pobre y en la mitad rica.
+- **Solo la mitad de menor ingreso:** ahí, los de mayor CATE.
+- **Al azar.**
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+S  <- predict(causal_forest(X, Yr, D, clusters = f, num.trees = 2000, seed = 76))$predictions   # CATE fuera de su pliegue
+g  <- get_scores(causal_forest(X, Yr, D, num.trees = 2000, seed = 71))                          # puntajes para evaluar
+pobre <- X$inc <= median(X$inc); cupo <- 0.3
+top <- function(s, q) s >= quantile(s, 1 - q)
+paridad <- logical(length(S))
+for (p in c(TRUE, FALSE)) paridad[pobre == p] <- top(S[pobre == p], cupo)                       # mismo cupo en cada mitad
+set.seed(76)
+reglas <- list(mayor_efecto = top(S, cupo), paridad = paridad, solo_mitad_pobre = pobre & rank(-S * pobre + 1e9 * !pobre) <= cupo * length(S),
+               azar = runif(length(S)) < cupo)
+print(round(t(sapply(reglas, function(r) c(efecto_medio = mean(g[r]), se = sd(g[r]) / sqrt(sum(r)),
+  `%tratado_mitad_pobre` = 100 * mean(r[pobre]), `%tratado_mitad_rica` = 100 * mean(r[!pobre]))))))
+```
+
+```{.default .salida}
+                 efecto_medio   se %tratado_mitad_pobre %tratado_mitad_rica
+mayor_efecto            13350 1566                    3                  57
+paridad                 12169 1444                   30                  30
+solo_mitad_pobre         5705  957                   60                   0
+azar                     6606 1143                   29                  30
+```
+
+## Python
+
+```python
+S, g = r2["S"], r2["psi"]                            # CATE fuera de su pliegue y puntajes para evaluar
+inc = X[:, 1]; pobre = inc <= np.median(inc); cupo = 0.3
+top = lambda s, q: s >= np.quantile(s, 1 - q)
+paridad = np.zeros(len(S), bool)
+for p in (pobre, ~pobre): paridad[p] = top(S[p], cupo)           # mismo cupo en cada mitad
+reglas = {"mayor_efecto": top(S, cupo), "paridad": paridad, "solo_mitad_pobre": pobre & (S >= np.sort(S[pobre])[-int(cupo * len(S))]),
+          "azar": np.random.default_rng(76).uniform(size=len(S)) < cupo}
+print(pd.DataFrame({n: {"efecto_medio": g[q].mean(), "se": g[q].std(ddof=1) / np.sqrt(q.sum()),
+                        "%tratado_mitad_pobre": 100 * q[pobre].mean(), "%tratado_mitad_rica": 100 * q[~pobre].mean()}
+                    for n, q in reglas.items()}).T.round(0).astype(int))
+```
+
+```{.default .salida}
+                  efecto_medio    se  %tratado_mitad_pobre  %tratado_mitad_rica
+mayor_efecto             12769  1619                     8                   52
+paridad                  12070  1521                    30                   30
+solo_mitad_pobre          5141   886                    60                    0
+azar                      8779  1221                    30                   30
+```
+:::
+
+Con la regla de mayor efecto, entra al programa entre 52% y 57% de los hogares de la mitad rica, y solo entre 3% y 8% de los de la mitad pobre. Es la regla más "eficiente" en dólares y la menos defendible como política social.
+
+Mira lo que cuesta corregirlo. Con **paridad**, el efecto promedio baja de unos 13 mil a unos 12 mil dólares: entre 5% y 9%, dentro del margen de error. Reservar todo para la mitad pobre sí cuesta mucho, y rinde menos que el azar. Eso ocurre porque medimos el efecto en dólares; como proporción del ingreso, en 3.1, el quintil más pobre era el que más ganaba.
+
+**La estadística muestra cuánto cuesta cada criterio de justicia. No escoge cuál es el correcto.** Esa decisión hay que hacerla explícita y discutirla, no dejarla escondida en el algoritmo.
+
 ### Cinco errores frecuentes
 
 1. **Mostrar el histograma del CATE como hallazgo.** Muestra GATES con intervalos.
@@ -432,6 +589,10 @@ Una nota sobre el azar: en Python, la regla aleatoria sale con un $t$ cercano a 
 5. CLAN: tabla de características de los extremos.
 6. Si hay una decisión de focalización: TOC o RATE contra una regla simple.
 7. Qué pasa al cambiar la semilla o el método.
+:::
+
+::: {.callout-tip title="Practica todo junto"}
+El [taller del módulo](5-taller.qmd) aplica los módulos 2 y 3 completos a un programa de transferencias condicionadas.
 :::
 
 ## Ejercicios
@@ -552,5 +713,6 @@ La ganancia es TOC(0.2): el promedio de los puntajes del 20% con mayor prioridad
 ## Para leer más
 
 - @chernozhukovgeneric (calibración, GATES y CLAN).
+- @lundberg2017 (SHAP).
 - @yadlowsky (TOC y RATE) y el [tutorial de RATE en `grf`](https://grf-labs.github.io/grf/articles/rate.html).
 - La sección de ordenamiento por CATE del [tutorial de HTE](https://alexanderquispe.github.io/ml_book/hte-i-binary-treatment.html) de @quispe.

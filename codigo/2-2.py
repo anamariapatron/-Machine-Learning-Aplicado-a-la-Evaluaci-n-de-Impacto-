@@ -99,9 +99,9 @@ def dml_ate(Y, D, X, modelo, K=5, recorte=0.01, semilla=0):
     G = mu1 - mu0 + D * (Y - mu1) / e - (1 - D) * (Y - mu0) / (1 - e)      # puntaje AIPW
     se = G.std(ddof=1) / np.sqrt(n)
     res = pd.Series(dict(efecto=G.mean(), error_est=se, ic_inf=G.mean() - 1.96*se, ic_sup=G.mean() + 1.96*se))
-    return res, e, G
+    return res, e, G, mu1, mu0
 
-res, e, G = dml_ate(Y, D, X, bosque_g)
+res, e, G, mu1, mu0 = dml_ate(Y, D, X, bosque_g)
 print(res.round(0).astype(int).to_string())
 print("Propensión estimada, cuantiles 0, 1, 50, 99 y 100%:", np.quantile(e, [0, .01, .5, .99, 1]).round(2))
 
@@ -113,6 +113,34 @@ bosque_c = RandomForestClassifier(300, min_samples_leaf=25, max_features=1/3, n_
 plr = dml.DoubleMLPLR(datos, ml_l=bosque_g, ml_m=bosque_c, n_folds=5).fit()
 irm = dml.DoubleMLIRM(datos, ml_g=bosque_g, ml_m=bosque_c, n_folds=5).fit()
 print(pd.concat([plr.summary, irm.summary], keys=["PLR", "ATE"]).droplevel(1)[["coef", "std err", "2.5 %", "97.5 %"]].round(0))
+
+# %% balance
+# Diferencia de medias estandarizada: |SMD| < 0.1 se considera buen balance
+def smd(x, w):
+    m = lambda g: np.average(x[D == g], weights=w[D == g])
+    return (m(1) - m(0)) / np.sqrt((x[D == 1].var(ddof=1) + x[D == 0].var(ddof=1)) / 2)
+
+w = D / e + (1 - D) / (1 - e)                                              # pesos por el inverso de la propensión
+print(pd.DataFrame([(smd(x, np.ones(len(D))), smd(x, w)) for x in X.T], index=controles,
+                   columns=["sin_ajustar", "con_pesos"]).round(2))
+
+# %% estimadores
+n = len(Y); s = lambda v: v.std(ddof=1) / np.sqrt(n)
+fila = lambda est, se=np.nan: (est, se, est - 1.96 * se, est + 1.96 * se)
+# IPW: solo usa la propensión (pesos normalizados)
+w1, w0 = D / e, (1 - D) / (1 - e)
+y1, y0 = np.average(Y, weights=w1), np.average(Y, weights=w0)
+r = w1 * (Y - y1) / w1.mean() - w0 * (Y - y0) / w0.mean()
+# TMLE: corrige mu con un solo coeficiente y luego promedia
+H = w1 - w0; muD = np.where(D == 1, mu1, mu0)
+eps = np.sum(H * (Y - muD)) / np.sum(H**2)
+m1, m0 = mu1 + eps / e, mu0 - eps / (1 - e)
+psi = m1 - m0 + H * (Y - np.where(D == 1, m1, m0))
+print(pd.DataFrame({
+    "diferencia_simple": fila(Y[D == 1].mean() - Y[D == 0].mean(), np.sqrt(Y[D == 1].var(ddof=1) / D.sum() + Y[D == 0].var(ddof=1) / (1 - D).sum())),
+    "solo_regresion": fila(np.mean(mu1 - mu0)),                            # solo usa las predicciones de Y
+    "solo_IPW": fila(y1 - y0, s(r)), "AIPW": tuple(res), "TMLE": fila(np.mean(m1 - m0), s(psi))},
+    index=["efecto", "error_est", "ic_inf", "ic_sup"]).T.round(0))
 
 # ----------------------------------------------------------------------
 # SOLUCIONES DE LOS EJERCICIOS (cada una parte de cero)

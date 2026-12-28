@@ -40,6 +40,15 @@ f, ax = plt.subplots(1, 3, figsize=(10.5, 3.5)); g = np.linspace(-3, 3, 2)
 ax[0].scatter(D, Y, s=12, color=G, alpha=.6); s = np.polyfit(D, Y, 1); ax[0].plot(g, np.polyval(s, g), color=T, lw=2.5); ax[0].set_title(f"1. Y contra D: pendiente {s[0]:.1f}"); ax[0].set_xlabel("D"); ax[0].set_ylabel("Y")
 ax[1].scatter(x, D, s=12, color=G, alpha=.6); ax[1].plot(u, 1.4*np.sin(1.4*u), color=A, lw=2.8); ax[1].set_title("2. ML predice con X y se resta"); ax[1].set_xlabel("X"); ax[1].set_ylabel("D"); ax[1].text(-1.9, 1.75, "E[D|X]", color=A, weight="bold")
 rD = D - 1.4*np.sin(1.4*x); rY = Y - 2.7*np.sin(1.4*x); ax[2].scatter(rD, rY, s=12, color=G, alpha=.6); s = np.polyfit(rD, rY, 1); g = np.linspace(-1.5, 1.5, 2); ax[2].plot(g, np.polyval(s, g), color=V, lw=2.5); ax[2].set_title(f"3. Residuos: pendiente {s[0]:.1f}"); ax[2].set_xlabel("D − E[D|X]"); ax[2].set_ylabel("Y − E[Y|X]"); f.tight_layout(); guarda(f, "residualizar")
+# 2.2 traslape (propensión del 401(k) con cross-fitting)
+import pandas as pd
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import cross_val_predict, KFold
+k = pd.read_csv("datos/pension401k.csv"); Xk = k[["age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown"]]
+ps = cross_val_predict(RandomForestRegressor(300, min_samples_leaf=25, max_features=1/3, n_jobs=-1, random_state=1), Xk, k.e401, cv=KFold(5, shuffle=True, random_state=0))
+f, a = plt.subplots(figsize=(7.2, 3.6)); bins = np.linspace(0, .9, 46)
+a.hist(ps[k.e401 == 1], bins, color=V, alpha=.85); a.hist(ps[k.e401 == 0], bins, color=A, alpha=.85, weights=-np.ones((k.e401 == 0).sum())); a.axhline(0, color=C, lw=.8)
+a.text(.66, 170, "Elegibles", color=V, weight="bold"); a.text(.62, -190, "No elegibles", color="#8a5800", weight="bold"); a.set_yticks([]); a.spines["left"].set_visible(False); a.set_xlabel("Propensión estimada, P(elegible | X)"); guarda(f, "traslape")
 # 2.3 ortogonalidad
 d = np.linspace(-.5, .5, 200); f, a = plt.subplots(figsize=(6.6, 3.8)); a.plot(d, -d/2, color=T, lw=2.6); a.plot(d, d**2/(1+d**2), color=V, lw=2.6); a.axhline(0, color=G, lw=.8); a.axvline(0, color=G, lw=.8, ls=":")
 a.text(.12, -.2, "No ortogonal:\nsesgo ∝ δ", color=T, weight="bold", ha="center"); a.text(.12, .12, "Ortogonal:\nsesgo ∝ δ²", color=V, weight="bold", ha="center"); a.set_xlabel("Error δ en las funciones de ML"); a.set_ylabel("Sesgo de θ̂"); guarda(f, "ortogonalidad")

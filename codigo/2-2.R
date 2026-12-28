@@ -105,12 +105,36 @@ dml_ate <- function(Y, D, X, aprendiz, K = 5, recorte = 0.01) {
   G <- mu1 - mu0 + D * (Y - mu1) / e - (1 - D) * (Y - mu0) / (1 - e)   # puntaje AIPW
   se <- sd(G) / sqrt(n)
   list(res = c(efecto = mean(G), error_est = se, ic_inf = mean(G) - 1.96 * se,
-               ic_sup = mean(G) + 1.96 * se), e = e, puntaje = G)
+               ic_sup = mean(G) + 1.96 * se), e = e, puntaje = G, mu1 = mu1, mu0 = mu0)
 }
 set.seed(13)
 a <- dml_ate(Y, D, X, bosque_g)
 print(round(a$res))
 cat("Propensión estimada, cuantiles 0, 1, 50, 99 y 100%:", round(quantile(a$e, c(0, .01, .5, .99, 1)), 2), "\n")
+
+# %% balance
+# Diferencia de medias estandarizada: |SMD| < 0.1 se considera buen balance
+smd <- function(x, w) { m <- function(g) weighted.mean(x[D == g], w[D == g])
+  (m(1) - m(0)) / sqrt((var(x[D == 1]) + var(x[D == 0])) / 2) }
+w <- D / a$e + (1 - D) / (1 - a$e)                 # pesos por el inverso de la propensión
+print(round(t(apply(X, 2, function(x) c(sin_ajustar = smd(x, rep(1, length(D))), con_pesos = smd(x, w)))), 2))
+
+# %% estimadores
+fila <- function(est, se) c(efecto = est, error_est = se, ic_inf = est - 1.96 * se, ic_sup = est + 1.96 * se)
+# IPW: solo usa la propensión (pesos normalizados)
+y1 <- weighted.mean(Y, D / a$e); y0 <- weighted.mean(Y, (1 - D) / (1 - a$e))
+r  <- D * (Y - y1) / a$e / mean(D / a$e) - (1 - D) * (Y - y0) / (1 - a$e) / mean((1 - D) / (1 - a$e))
+# Regresión: solo usa las predicciones de Y
+reg <- mean(a$mu1 - a$mu0)
+# TMLE: corrige mu con un solo coeficiente y luego promedia
+H   <- D / a$e - (1 - D) / (1 - a$e)
+eps <- sum(H * (Y - ifelse(D == 1, a$mu1, a$mu0))) / sum(H^2)
+m1  <- a$mu1 + eps / a$e; m0 <- a$mu0 - eps / (1 - a$e)
+psi <- m1 - m0 + H * (Y - ifelse(D == 1, m1, m0))
+n <- length(Y); s <- function(v) sd(v) / sqrt(n)
+print(round(rbind(diferencia_simple = fila(mean(Y[D == 1]) - mean(Y[D == 0]), sqrt(var(Y[D == 1]) / sum(D) + var(Y[D == 0]) / sum(1 - D))),
+                  solo_regresion = c(reg, NA, NA, NA), solo_IPW = fila(y1 - y0, s(r)),
+                  AIPW = a$res, TMLE = fila(mean(m1 - m0), s(psi)))))
 
 # ----------------------------------------------------------------------
 # SOLUCIONES DE LOS EJERCICIOS (cada una parte de cero)

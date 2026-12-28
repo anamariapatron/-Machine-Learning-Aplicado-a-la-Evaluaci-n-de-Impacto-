@@ -19,6 +19,7 @@ Seguimos con el 401(k). El Módulo 2 dejó un efecto promedio cercano a 8 mil d�
 | 3.3 | [Causal Tree y Causal Forest](3-causal-tree-forest.qmd) | ¿Cómo dejo que los datos encuentren los grupos? | 70 |
 | 3.4 | [Validación e interpretación de heterogeneidad](4-validacion-heterogeneidad.qmd) | ¿Le creo a lo que encontré? | 65 |
 | | **Total** | | **240** |
+| 3.5 | [Taller: transferencias condicionadas](5-taller.qmd) | ¿Puedo hacerlo todo, de principio a fin? | en grupo |
 
 Los minutos incluyen uno o dos ejercicios en clase por tema. Los demás quedan para la casa. Cada tema trae al inicio un plan de clase por bloques.
 

@@ -85,6 +85,39 @@ r2 = cate_cruzado(Yr, D, X, semilla=72, hoja=25)
 print(calibracion(Yr, D, r2))
 print(tabla(r2))
 
+# %% shap
+# Valores de Shapley por simulación: ¿cuánto aporta cada variable al CATE de UNA persona?
+fl, fe = [rf(25).set_params(oob_score=True).fit(X, v) for v in (Yr, D)]
+modelo = CausalForest(1000, min_samples_leaf=5, random_state=75, n_jobs=-1)
+modelo.fit(X, D - fe.oob_prediction_, Yr - fl.oob_prediction_)
+rng = np.random.default_rng(75); fondo = X[rng.choice(len(X), 400, replace=False)]   # hogares con los que se compara
+
+def shapley(x):
+    p, m = X.shape[1], len(fondo); orden = np.array([rng.permutation(p) for _ in range(m)])
+    Z = np.repeat(fondo[:, None, :], p + 1, axis=1)              # parte de un hogar al azar
+    for i in range(m):
+        for paso, j in enumerate(orden[i]): Z[i, paso + 1:, j] = x[j]   # y le pone las variables de x, una a una
+    v = modelo.predict(Z.reshape(-1, p)).reshape(m, p + 1); phi = np.zeros(p)
+    for i in range(m): phi[orden[i]] += np.diff(v[i]) / m
+    return phi
+
+casos = {"joven_ingreso_bajo": [30, 20000, 12, 3, 0, 0, 0, 0, 0], "mayor_ingreso_alto": [55, 80000, 16, 2, 1, 1, 0, 1, 1]}
+sh = pd.DataFrame({n: shapley(np.array(c, float)) for n, c in casos.items()}, index=cols)
+base = modelo.predict(fondo).mean()
+print(pd.concat([pd.DataFrame(base, ["promedio"], sh.columns), sh, (base + sh.sum()).to_frame("= CATE").T]).round(0).astype(int))
+
+# %% equidad
+S, g = r2["S"], r2["psi"]                            # CATE fuera de su pliegue y puntajes para evaluar
+inc = X[:, 1]; pobre = inc <= np.median(inc); cupo = 0.3
+top = lambda s, q: s >= np.quantile(s, 1 - q)
+paridad = np.zeros(len(S), bool)
+for p in (pobre, ~pobre): paridad[p] = top(S[p], cupo)           # mismo cupo en cada mitad
+reglas = {"mayor_efecto": top(S, cupo), "paridad": paridad, "solo_mitad_pobre": pobre & (S >= np.sort(S[pobre])[-int(cupo * len(S))]),
+          "azar": np.random.default_rng(76).uniform(size=len(S)) < cupo}
+print(pd.DataFrame({n: {"efecto_medio": g[q].mean(), "se": g[q].std(ddof=1) / np.sqrt(q.sum()),
+                        "%tratado_mitad_pobre": 100 * q[pobre].mean(), "%tratado_mitad_rica": 100 * q[~pobre].mean()}
+                    for n, q in reglas.items()}).T.round(0).astype(int))
+
 # ----------------------------------------------------------------------
 # SOLUCIONES DE LOS EJERCICIOS (cada una parte de cero)
 # ----------------------------------------------------------------------

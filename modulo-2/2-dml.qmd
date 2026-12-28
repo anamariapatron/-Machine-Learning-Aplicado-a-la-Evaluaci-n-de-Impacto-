@@ -17,7 +17,7 @@ title: "2.2 Double/Debiased Machine Learning (DML)"
 | De FWL a DML | 15 |
 | El algoritmo, en código | 10 |
 | Tratamiento binario: el ATE | 10 |
-| Aplicación: 401(k) | 10 |
+| Aplicación: 401(k), traslape y balance | 10 |
 | Ejercicios 1 y 2 (el resto, para la casa) | 5 |
 :::
 
@@ -441,7 +441,7 @@ dml_ate <- function(Y, D, X, aprendiz, K = 5, recorte = 0.01) {
   G <- mu1 - mu0 + D * (Y - mu1) / e - (1 - D) * (Y - mu0) / (1 - e)   # puntaje AIPW
   se <- sd(G) / sqrt(n)
   list(res = c(efecto = mean(G), error_est = se, ic_inf = mean(G) - 1.96 * se,
-               ic_sup = mean(G) + 1.96 * se), e = e, puntaje = G)
+               ic_sup = mean(G) + 1.96 * se), e = e, puntaje = G, mu1 = mu1, mu0 = mu0)
 }
 set.seed(13)
 a <- dml_ate(Y, D, X, bosque_g)
@@ -469,9 +469,9 @@ def dml_ate(Y, D, X, modelo, K=5, recorte=0.01, semilla=0):
     G = mu1 - mu0 + D * (Y - mu1) / e - (1 - D) * (Y - mu0) / (1 - e)      # puntaje AIPW
     se = G.std(ddof=1) / np.sqrt(n)
     res = pd.Series(dict(efecto=G.mean(), error_est=se, ic_inf=G.mean() - 1.96*se, ic_sup=G.mean() + 1.96*se))
-    return res, e, G
+    return res, e, G, mu1, mu0
 
-res, e, G = dml_ate(Y, D, X, bosque_g)
+res, e, G, mu1, mu0 = dml_ate(Y, D, X, bosque_g)
 print(res.round(0).astype(int).to_string())
 print("Propensión estimada, cuantiles 0, 1, 50, 99 y 100%:", np.quantile(e, [0, .01, .5, .99, 1]).round(2))
 ```
@@ -486,6 +486,165 @@ Propensión estimada, cuantiles 0, 1, 50, 99 y 100%: [0.02 0.04 0.37 0.74 0.82]
 :::
 
 **Cómo leerlo.** De los 19 559 dólares de diferencia cruda, cerca de 8 a 10 mil son atribuibles a la elegibilidad; el resto es selección. MCO con controles lineales da unos 5 900, menos que cualquiera de los estimadores flexibles: imponer que el ingreso entra en línea recta cambia la respuesta. La propensión va de 0.01 a 0.86, así que la mayoría tiene buenos comparables, pero conviene revisar el extremo inferior (ejercicio 4).
+
+## Antes de creerle: traslape y balance
+
+Un estimador siempre devuelve un número. Dos revisiones dicen si tiene sustento.
+
+**Traslape.** ¿Hay elegibles y no elegibles para cada nivel de propensión?
+
+![Propensión estimada en el 401(k). Los dos grupos se superponen en casi todo el rango; en el extremo izquierdo hay muy pocos elegibles.](../imagenes/traslape.png){#fig-traslape width=85%}
+
+**Balance.** Si la propensión está bien estimada, al ponderar por su inverso los dos grupos deben parecerse en todas las características. Se mide con la diferencia de medias estandarizada,
+
+$$
+\text{SMD}_j = \frac{\bar X_{j,1} - \bar X_{j,0}}{\sqrt{(s_{j,1}^2 + s_{j,0}^2)/2}},
+$$ {#eq-smd}
+
+y suele pedirse $|\text{SMD}| < 0.1$. A diferencia de un valor p, no se vuelve "significativa" solo porque la muestra sea grande.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+# Diferencia de medias estandarizada: |SMD| < 0.1 se considera buen balance
+smd <- function(x, w) { m <- function(g) weighted.mean(x[D == g], w[D == g])
+  (m(1) - m(0)) / sqrt((var(x[D == 1]) + var(x[D == 0])) / 2) }
+w <- D / a$e + (1 - D) / (1 - a$e)                 # pesos por el inverso de la propensión
+print(round(t(apply(X, 2, function(x) c(sin_ajustar = smd(x, rep(1, length(D))), con_pesos = smd(x, w)))), 2))
+```
+
+```{.default .salida}
+        sin_ajustar con_pesos
+age            0.07     -0.01
+inc            0.64      0.00
+educ           0.32      0.00
+fsize          0.04     -0.01
+marr           0.22      0.00
+twoearn        0.34     -0.01
+db             0.52      0.00
+pira           0.27     -0.01
+hown           0.36      0.01
+```
+
+## Python
+
+```python
+# Diferencia de medias estandarizada: |SMD| < 0.1 se considera buen balance
+def smd(x, w):
+    m = lambda g: np.average(x[D == g], weights=w[D == g])
+    return (m(1) - m(0)) / np.sqrt((x[D == 1].var(ddof=1) + x[D == 0].var(ddof=1)) / 2)
+
+w = D / e + (1 - D) / (1 - e)                                              # pesos por el inverso de la propensión
+print(pd.DataFrame([(smd(x, np.ones(len(D))), smd(x, w)) for x in X.T], index=controles,
+                   columns=["sin_ajustar", "con_pesos"]).round(2))
+```
+
+```{.default .salida}
+         sin_ajustar  con_pesos
+age             0.07      -0.01
+inc             0.64       0.03
+educ            0.32       0.01
+fsize           0.04      -0.00
+marr            0.22       0.01
+twoearn         0.34       0.01
+db              0.52       0.03
+pira            0.27       0.01
+hown            0.36       0.04
+```
+:::
+
+Sin ajustar, los elegibles tienen mucho más ingreso (0.64 desviaciones) y mucha más pensión de beneficio definido (0.52). Con los pesos, todas las diferencias quedan por debajo de 0.05.
+
+::: {.callout-warning title="Lo que el balance no prueba"}
+Solo revisa las variables que **observas**. Dos grupos perfectamente balanceados en $X$ pueden diferir en algo que no mediste, como las ganas de ahorrar. La independencia condicional se defiende con argumentos sobre cómo se asignó el tratamiento, no con una tabla.
+:::
+
+## Para profundizar: regresión, IPW, AIPW y TMLE
+
+Con las mismas dos piezas, $\hat\mu$ y $\hat e$, se arman varios estimadores del ATE:
+
+| Estimador | Usa $\hat\mu$ | Usa $\hat e$ | Doblemente robusto |
+|:--|:-:|:-:|:-:|
+| Regresión: promedio de $\hat\mu_1 - \hat\mu_0$ | sí | no | no |
+| IPW: medias ponderadas por el inverso de $\hat e$ | no | sí | no |
+| AIPW: regresión + corrección con residuos | sí | sí | sí |
+| TMLE: corrige $\hat\mu$ y luego promedia | sí | sí | sí |
+
+**TMLE** (*targeted maximum likelihood*) [@vanderlaan2006] es primo de AIPW. En vez de sumar la corrección al final, la mete dentro de $\hat\mu$ con un solo coeficiente:
+
+$$
+\hat\mu^*_D(X) = \hat\mu_D(X) + \hat\varepsilon\, H,
+\qquad
+H = \frac{D}{\hat e(X)} - \frac{1-D}{1-\hat e(X)},
+$$ {#eq-tmle}
+
+donde $\hat\varepsilon$ sale de regresar el residuo $Y - \hat\mu_D(X)$ sobre $H$. Después se promedia $\hat\mu^*_1 - \hat\mu^*_0$. En muestras grandes AIPW y TMLE son equivalentes. TMLE se prefiere cuando $Y$ está acotada (una probabilidad, un porcentaje), porque con una versión logística sus predicciones nunca se salen del rango.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+fila <- function(est, se) c(efecto = est, error_est = se, ic_inf = est - 1.96 * se, ic_sup = est + 1.96 * se)
+# IPW: solo usa la propensión (pesos normalizados)
+y1 <- weighted.mean(Y, D / a$e); y0 <- weighted.mean(Y, (1 - D) / (1 - a$e))
+r  <- D * (Y - y1) / a$e / mean(D / a$e) - (1 - D) * (Y - y0) / (1 - a$e) / mean((1 - D) / (1 - a$e))
+# Regresión: solo usa las predicciones de Y
+reg <- mean(a$mu1 - a$mu0)
+# TMLE: corrige mu con un solo coeficiente y luego promedia
+H   <- D / a$e - (1 - D) / (1 - a$e)
+eps <- sum(H * (Y - ifelse(D == 1, a$mu1, a$mu0))) / sum(H^2)
+m1  <- a$mu1 + eps / a$e; m0 <- a$mu0 - eps / (1 - a$e)
+psi <- m1 - m0 + H * (Y - ifelse(D == 1, m1, m0))
+n <- length(Y); s <- function(v) sd(v) / sqrt(n)
+print(round(rbind(diferencia_simple = fila(mean(Y[D == 1]) - mean(Y[D == 0]), sqrt(var(Y[D == 1]) / sum(D) + var(Y[D == 0]) / sum(1 - D))),
+                  solo_regresion = c(reg, NA, NA, NA), solo_IPW = fila(y1 - y0, s(r)),
+                  AIPW = a$res, TMLE = fila(mean(m1 - m0), s(psi)))))
+```
+
+```{.default .salida}
+                  efecto error_est ic_inf ic_sup
+diferencia_simple  19559      1413  16790  22329
+solo_regresion      8852        NA     NA     NA
+solo_IPW            7637      1372   4948  10326
+AIPW                8127      1173   5828  10425
+TMLE                8191      1172   5894  10488
+```
+
+## Python
+
+```python
+n = len(Y); s = lambda v: v.std(ddof=1) / np.sqrt(n)
+fila = lambda est, se=np.nan: (est, se, est - 1.96 * se, est + 1.96 * se)
+# IPW: solo usa la propensión (pesos normalizados)
+w1, w0 = D / e, (1 - D) / (1 - e)
+y1, y0 = np.average(Y, weights=w1), np.average(Y, weights=w0)
+r = w1 * (Y - y1) / w1.mean() - w0 * (Y - y0) / w0.mean()
+# TMLE: corrige mu con un solo coeficiente y luego promedia
+H = w1 - w0; muD = np.where(D == 1, mu1, mu0)
+eps = np.sum(H * (Y - muD)) / np.sum(H**2)
+m1, m0 = mu1 + eps / e, mu0 - eps / (1 - e)
+psi = m1 - m0 + H * (Y - np.where(D == 1, m1, m0))
+print(pd.DataFrame({
+    "diferencia_simple": fila(Y[D == 1].mean() - Y[D == 0].mean(), np.sqrt(Y[D == 1].var(ddof=1) / D.sum() + Y[D == 0].var(ddof=1) / (1 - D).sum())),
+    "solo_regresion": fila(np.mean(mu1 - mu0)),                            # solo usa las predicciones de Y
+    "solo_IPW": fila(y1 - y0, s(r)), "AIPW": tuple(res), "TMLE": fila(np.mean(m1 - m0), s(psi))},
+    index=["efecto", "error_est", "ic_inf", "ic_sup"]).T.round(0))
+```
+
+```{.default .salida}
+                    efecto  error_est   ic_inf   ic_sup
+diferencia_simple  19559.0     1413.0  16790.0  22329.0
+solo_regresion      8703.0        NaN      NaN      NaN
+solo_IPW            8171.0     1329.0   5566.0  10777.0
+AIPW                7948.0     1139.0   5715.0  10181.0
+TMLE                7929.0     1139.0   5697.0  10161.0
+```
+:::
+
+Los cuatro ajustes cuentan la misma historia: entre 7 600 y 8 900 dólares, menos de la mitad de la diferencia simple. AIPW y TMLE casi coinciden y tienen el menor error estándar. IPW es más ruidoso porque no aprovecha que el ingreso predice la riqueza. La regresión sola no trae error estándar a propósito: hereda el sesgo de regularización del bosque y la fórmula usual no es válida.
+
+Que métodos distintos coincidan es tranquilizador, pero no prueba el supuesto de identificación: todos lo comparten.
 
 ### Con un paquete
 
@@ -503,8 +662,8 @@ print(pd.concat([plr.summary, irm.summary], keys=["PLR", "ATE"]).droplevel(1)[["
 
 ```{.default .salida}
        coef  std err   2.5 %   97.5 %
-PLR  8837.0   1363.0  6165.0  11509.0
-ATE  7964.0   1167.0  5676.0  10251.0
+PLR  8875.0   1340.0  6249.0  11501.0
+ATE  7894.0   1151.0  5637.0  10150.0
 ```
 
 
@@ -632,6 +791,8 @@ En Python basta con `GradientBoostingRegressor(n_estimators=200, max_depth=3, le
 :::
 
 ## Para leer más
+
+- @vanderlaan2006, el artículo original de TMLE.
 
 - @chernozhukov2018, el artículo original.
 - @chernozhukovlibro, libro de texto gratuito con más aplicaciones.

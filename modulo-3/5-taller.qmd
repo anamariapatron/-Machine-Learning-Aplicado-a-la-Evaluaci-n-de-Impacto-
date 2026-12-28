@@ -1,0 +1,334 @@
+---
+title: "3.5 Taller: transferencias condicionadas"
+---
+
+::: {.objetivo}
+**En este taller vas a:**
+
+- estimar el efecto promedio con cinco métodos y decidir a cuál creerle;
+- encontrar para quién funciona el programa y comprobar que no es ruido;
+- proponer una regla de focalización y explicarla a alguien que no sabe de econometría.
+:::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 120 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| Parte A. Efecto promedio | 35 |
+| Parte B. Heterogeneidad | 35 |
+| Parte C. Focalización | 20 |
+| Parte D. Nota de política | 30 |
+:::
+
+Es trabajo en grupos de dos o tres personas y no cuenta dentro de las 4 horas del módulo.
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-5.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-5.py)
+
+## Motivación
+
+Un programa entrega un subsidio mensual a hogares con hijos, con la condición de que asistan al colegio. La inscripción es voluntaria. El gobierno quiere saber si funciona, para quién, y a quiénes priorizar el próximo año, cuando solo alcance para el **40%** de los hogares.
+
+::: {.callout-important title="Datos simulados"}
+Los datos son **inventados** para este curso. Se parecen a los de un programa de transferencias colombiano, pero no describen a ninguno real. La ventaja es que conocemos la respuesta correcta, y al final puedes ver qué tan cerca quedaste.
+:::
+
+| Variable | Descripción |
+|:--|:--|
+| `asistencia` | Porcentaje de días de clase a los que asistió el estudiante. **Resultado** |
+| `inscrito` | 1 si el hogar se inscribió. **Tratamiento** |
+| `puntaje` | Índice de condiciones de vida, 1 a 99. Menor puntaje, más pobreza |
+| `ingreso` | Ingreso mensual del hogar, en pesos |
+| `hijos`, `edad_hijo` | Número de hijos; edad del estudiante |
+| `educ_jefe`, `jefa_mujer` | Años de educación de la cabeza del hogar; 1 si es mujer |
+| `rural`, `distancia` | 1 si vive en zona rural; kilómetros hasta el colegio |
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+h <- read.csv(paste0(url, "transferencias.csv"))
+print(head(h, 4))
+print(round(aggregate(cbind(asistencia, puntaje, ingreso, hijos, jefa_mujer, rural) ~ inscrito, h, mean), 2))
+```
+
+```{.default .salida}
+  asistencia inscrito puntaje ingreso hijos edad_hijo educ_jefe jefa_mujer
+1       92.6        0    88.8 1694000     3         6         9          0
+2       69.8        0    19.0  546000     1         7         3          0
+3       80.3        0    46.5  953000     2        11        12          0
+4       62.5        0    32.7  934000     2        17        11          0
+  rural distancia
+1     0       0.1
+2     0       3.2
+3     0       2.0
+4     0       1.8
+  inscrito asistencia puntaje   ingreso hijos jefa_mujer rural
+1        0      77.91   45.50 1085734.8  1.98       0.40  0.31
+2        1      79.57   33.23  839586.8  2.25       0.47  0.40
+```
+
+## Python
+
+```python
+import pandas as pd
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+h = pd.read_csv(url + "transferencias.csv")
+print(h.head(4).to_string())
+print(h.groupby("inscrito")[["asistencia", "puntaje", "ingreso", "hijos", "jefa_mujer", "rural"]].mean().round(2).to_string())
+```
+
+```{.default .salida}
+   asistencia  inscrito  puntaje  ingreso  hijos  edad_hijo  educ_jefe  jefa_mujer  rural  distancia
+0        92.6         0     88.8  1694000      3          6          9           0      0        0.1
+1        69.8         0     19.0   546000      1          7          3           0      0        3.2
+2        80.3         0     46.5   953000      2         11         12           0      0        2.0
+3        62.5         0     32.7   934000      2         17         11           0      0        1.8
+          asistencia  puntaje     ingreso  hijos  jefa_mujer  rural
+inscrito
+0              77.91    45.50  1085734.76   1.98        0.40   0.31
+1              79.57    33.23   839586.75   2.25        0.47   0.40
+```
+:::
+
+La inscripción depende solo de las variables de la tabla: hay independencia condicional por construcción.
+
+## Parte A. ¿Funciona?
+
+1. Compara la asistencia promedio de inscritos y no inscritos. Mirando la tabla de arriba, ¿esperas que esa comparación **sobrestime** o **subestime** el efecto? ¿Por qué?
+2. Estima el efecto promedio con MCO, IPW, DML parcialmente lineal y AIPW. Presenta una tabla con errores estándar.
+3. Revisa traslape y balance.
+4. MCO y DML-PLR no estiman exactamente lo mismo que AIPW. ¿Qué diferencia hay? ¿Cuál reportarías?
+
+::: {.callout-tip collapse="true" title="Solución de la parte A"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(grf)
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+h <- read.csv(paste0(url, "transferencias.csv"))
+Y <- h$asistencia; D <- h$inscrito; X <- h[, setdiff(names(h), c("asistencia", "inscrito"))]
+set.seed(90); f <- sample(rep(1:5, length.out = nrow(h)))
+cf <- causal_forest(X, Y, D, clusters = f, num.trees = 2000, seed = 90)      # cada pliegue se predice sin verse
+e <- cf$W.hat; n <- nrow(h)
+m <- summary(lm(Y ~ D + as.matrix(X)))$coefficients["D", 1:2]
+y1 <- weighted.mean(Y, D / e); y0 <- weighted.mean(Y, (1 - D) / (1 - e))
+r <- D * (Y - y1) / e - (1 - D) * (Y - y0) / (1 - e)
+rY <- Y - cf$Y.hat; rD <- D - e; th <- sum(rD * rY) / sum(rD^2)
+psi <- get_scores(cf)
+print(round(rbind(diferencia_simple = c(mean(Y[D == 1]) - mean(Y[D == 0]), sqrt(var(Y[D == 1]) / sum(D) + var(Y[D == 0]) / sum(1 - D))),
+  MCO = m, IPW = c(y1 - y0, sd(r) / sqrt(n)), DML_PLR = c(th, sqrt(mean((rY - th * rD)^2 * rD^2) / mean(rD^2)^2 / n)),
+  AIPW = c(mean(psi), sd(psi) / sqrt(n))), 2))
+cat("Propensión estimada: de", round(min(e), 2), "a", round(max(e), 2), "\n")
+```
+
+```{.default .salida}
+                  Estimate Std. Error
+diferencia_simple     1.66       0.23
+MCO                   4.25       0.20
+IPW                   3.95       0.25
+DML_PLR               4.17       0.21
+AIPW                  3.89       0.21
+Propensión estimada: de 0.06 a 0.88
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd, statsmodels.api as sm
+from econml.grf import CausalForest
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold
+from scipy.stats import norm
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+h = pd.read_csv(url + "transferencias.csv"); Xd = h.drop(columns=["asistencia", "inscrito"])
+Y, D, X, n = h.asistencia.to_numpy(float), h.inscrito.to_numpy(float), Xd.to_numpy(float), len(h)
+rf = lambda: RandomForestRegressor(300, min_samples_leaf=10, max_features=0.5, oob_score=True, n_jobs=-1, random_state=1)
+S, l, e, m1, m0 = np.zeros((5, n)); f = np.zeros(n, int)
+for j, (tr, te) in enumerate(KFold(5, shuffle=True, random_state=90).split(X)):          # cada pliegue se predice sin verse
+    f[te] = j; t1, t0 = tr[D[tr] == 1], tr[D[tr] == 0]; fl, fe = rf().fit(X[tr], Y[tr]), rf().fit(X[tr], D[tr])
+    l[te], e[te] = fl.predict(X[te]), fe.predict(X[te])
+    m1[te], m0[te] = rf().fit(X[t1], Y[t1]).predict(X[te]), rf().fit(X[t0], Y[t0]).predict(X[te])
+    S[te] = CausalForest(1000, min_samples_leaf=5, n_jobs=-1, random_state=1).fit(
+        X[tr], D[tr] - fe.oob_prediction_, Y[tr] - fl.oob_prediction_).predict(X[te])[:, 0]
+print("Propensión estimada: de", e.min().round(2), "a", e.max().round(2)); e = np.clip(e, 0.02, 0.98)
+psi = m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)
+m = sm.OLS(Y, sm.add_constant(np.column_stack([D, X]))).fit()
+y1, y0 = np.average(Y, weights=D / e), np.average(Y, weights=(1 - D) / (1 - e))
+r = D * (Y - y1) / e - (1 - D) * (Y - y0) / (1 - e)
+rY, rD = Y - l, D - e; th = rD @ rY / (rD @ rD)
+print(pd.DataFrame({"diferencia_simple": (Y[D == 1].mean() - Y[D == 0].mean(), np.sqrt(Y[D == 1].var(ddof=1) / D.sum() + Y[D == 0].var(ddof=1) / (1 - D).sum())),
+    "MCO": (m.params[1], m.bse[1]), "IPW": (y1 - y0, r.std() / np.sqrt(n)),
+    "DML_PLR": (th, np.sqrt(np.mean((rY - th * rD)**2 * rD**2) / np.mean(rD**2)**2 / n)),
+    "AIPW": (psi.mean(), psi.std() / np.sqrt(n))}, index=["efecto", "error_est"]).T.round(2))
+```
+
+```{.default .salida}
+Propensión estimada: de 0.03 a 0.92
+                   efecto  error_est
+diferencia_simple    1.66       0.23
+MCO                  4.25       0.20
+IPW                  4.11       0.27
+DML_PLR              4.24       0.20
+AIPW                 3.97       0.22
+```
+:::
+
+La comparación simple da 1.7 y **subestima** el efecto a menos de la mitad. Se inscriben más los hogares pobres, que de entrada asisten menos: el sesgo de selección es negativo. Vale la pena discutirlo en grupo, porque la intuición habitual es que la selección siempre infla los efectos.
+
+AIPW da entre 3.9 y 4.0. MCO y DML-PLR quedan un poco por encima, entre 4.2 y 4.3. No es un error: suponen un efecto constante y, cuando varía, dan más peso a los hogares cuya inscripción es más incierta, $\operatorname{Var}(D\mid X)$, y menos a los de puntaje alto, que casi nunca se inscriben y casi no se benefician. Si la pregunta es por el promedio de la población, reporta AIPW.
+:::
+
+## Parte B. ¿Para quién?
+
+5. Estima el CATE con un bosque causal y corre la prueba de calibración.
+6. Calcula los GATES en cinco grupos. ¿Suben de forma ordenada?
+7. Describe a los grupos extremos (CLAN). ¿Qué hogares se benefician más?
+8. Escoge dos variables y grafica el CATE predicho contra ellas. ¿La relación es lineal?
+
+::: {.callout-tip collapse="true" title="Solución de la parte B"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+print(round(test_calibration(cf)[, ], 3))
+S <- predict(cf)$predictions
+q <- ave(S, f, FUN = function(s) ceiling(5 * rank(s, ties.method = "first") / length(s)))
+print(round(t(sapply(split(psi, q), function(g) c(GATE = mean(g), se = sd(g) / sqrt(length(g))))), 2))
+print(round(sapply(X, function(x) c(Q1 = mean(x[q == 1]), Q5 = mean(x[q == 5]), dif = (mean(x[q == 5]) - mean(x[q == 1])) / sd(x))), 2))
+```
+
+```{.default .salida}
+                               Estimate Std. Error t value Pr(>t)
+mean.forest.prediction            0.985      0.065  15.169      0
+differential.forest.prediction    1.053      0.058  18.118      0
+  GATE   se
+1 0.76 0.47
+2 2.39 0.46
+3 2.88 0.45
+4 4.64 0.43
+5 8.78 0.44
+    puntaje    ingreso hijos edad_hijo educ_jefe jefa_mujer rural distancia
+Q1    59.17 1455118.33  1.99     10.41     10.18       0.43  0.13      2.54
+Q5    24.13  676623.33  2.08     14.58      6.35       0.42  0.53      4.31
+dif   -2.03      -1.47  0.09      1.21     -1.27      -0.01  0.84      0.50
+```
+
+## Python
+
+```python
+c = sm.OLS(rY, np.column_stack([rD * S.mean(), rD * (S - S.mean())])).fit(cov_type="HC3")
+print(pd.DataFrame(dict(coef=c.params, se=c.bse, p_una_cola=norm.sf(c.tvalues)), index=["media", "heterogeneidad"]).round(3))
+q = pd.Series(S).groupby(f).transform(lambda s: np.ceil(5 * s.rank(method="first") / len(s))).astype(int)
+print(pd.Series(psi).groupby(q).agg(GATE="mean", se="sem").round(2))
+t = pd.DataFrame(dict(Q1=Xd[q == 1].mean(), Q5=Xd[q == 5].mean())); t["dif"] = (t.Q5 - t.Q1) / Xd.std(); print(t.round(2))
+```
+
+```{.default .salida}
+                 coef     se  p_una_cola
+media           1.017  0.050         0.0
+heterogeneidad  0.933  0.083         0.0
+   GATE    se
+1  1.79  0.54
+2  1.91  0.51
+3  3.25  0.47
+4  4.23  0.47
+5  8.65  0.46
+                    Q1         Q5   dif
+puntaje          58.96      23.95 -2.03
+ingreso     1427440.83  671474.17 -1.42
+hijos             1.99       2.10  0.10
+edad_hijo        10.22      14.55  1.25
+educ_jefe        10.11       6.24 -1.28
+jefa_mujer        0.43       0.42 -0.01
+rural             0.17       0.53  0.74
+distancia         2.87       4.24  0.39
+```
+:::
+
+La calibración detecta heterogeneidad con claridad y el coeficiente cercano a 1 dice que las diferencias predichas tienen el tamaño correcto. Los GATES van de cerca de 1 punto a casi 9.
+
+Quienes más ganan viven en hogares mucho más pobres (24 contra 59 de puntaje) y son adolescentes (14.6 contra 10.3 años). También son más rurales. Cuidado al interpretarlo: en la zona rural hay más pobreza, y es la pobreza la que cambia el efecto. CLAN describe a los grupos, no explica por qué responden.
+:::
+
+## Parte C. ¿A quién priorizar?
+
+Hay cupo para el 40% de los hogares.
+
+9. Compara cuatro reglas: el bosque causal, el puntaje de pobreza, una regla simple inventada por ustedes y el azar. ¿Cuántos puntos de asistencia gana cada una frente al azar?
+10. ¿Quiénes quedan seleccionados con cada regla?
+11. ¿Se justifica usar el bosque, o basta una regla que quepa en una frase?
+
+::: {.callout-tip collapse="true" title="Solución de la parte C"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(91)
+top <- function(s) rank(-s, ties.method = "random") <= 0.4 * n
+reglas <- list(bosque = top(S), puntaje = top(-X$puntaje), pobre_y_adolescente = top(100 * (X$edad_hijo >= 12) - X$puntaje), azar = top(runif(n)))
+print(round(t(sapply(reglas, function(r) c(efecto = mean(psi[r]), se = sd(psi[r]) / sqrt(sum(r)),
+  ganancia = mean(psi[r]) - mean(psi), pct_rural = 100 * mean(X$rural[r]), pct_jefa = 100 * mean(X$jefa_mujer[r])))), 2))
+```
+
+```{.default .salida}
+                    efecto   se ganancia pct_rural pct_jefa
+bosque                6.73 0.32     2.84     46.92    43.17
+puntaje               6.22 0.31     2.33     52.67    42.96
+pobre_y_adolescente   6.50 0.32     2.61     40.58    43.17
+azar                  3.83 0.32    -0.07     34.71    41.04
+```
+
+## Python
+
+```python
+rng = np.random.default_rng(91); top = lambda s: np.argsort(np.argsort(-s)) < 0.4 * n
+reglas = dict(bosque=top(S), puntaje=top(-h.puntaje.to_numpy()), pobre_y_adolescente=top(100.0 * (h.edad_hijo >= 12).to_numpy() - h.puntaje.to_numpy()),
+              azar=top(rng.uniform(size=n)))
+print(pd.DataFrame({k: {"efecto": psi[r].mean(), "se": psi[r].std() / np.sqrt(r.sum()), "ganancia": psi[r].mean() - psi.mean(),
+      "pct_rural": 100 * h.rural[r].mean(), "pct_jefa": 100 * h.jefa_mujer[r].mean()} for k, r in reglas.items()}).T.round(2).to_string())
+```
+
+```{.default .salida}
+                     efecto    se  ganancia  pct_rural  pct_jefa
+bosque                 6.38  0.32      2.41      45.58     41.42
+puntaje                6.28  0.32      2.31      52.62     43.00
+pobre_y_adolescente    6.60  0.33      2.64      40.54     43.17
+azar                   4.18  0.34      0.22      34.75     41.96
+```
+:::
+
+Las tres reglas informadas llevan el efecto de unos 4 puntos a entre 6.2 y 6.7. Las diferencias *entre* ellas son menores que su error estándar.
+
+Una regla que cabe en una frase, "primero los adolescentes y, entre ellos, los hogares con menor puntaje", iguala al bosque: queda un poco por debajo en R y un poco por encima en Python. Es más fácil de explicar, de auditar y de aplicar en una oficina municipal. El bosque sirvió igual, porque fue el que mostró que la edad importaba.
+:::
+
+## Parte D. Nota de política
+
+Escriban **una página** para quien dirige el programa. Sin ecuaciones y sin la palabra "bosque". Debe responder:
+
+1. **¿Funciona?** El efecto promedio, en puntos de asistencia, y qué tan seguros están.
+2. **¿Para quién?** Los grupos que más y menos ganan.
+3. **¿Qué hacer?** Una regla concreta para el 40% de cupos y cuánto mejora frente a la actual.
+4. **¿Qué no sabemos?** Al menos dos limitaciones.
+
+::: {.callout-note title="Cómo se califica"}
+| Criterio | Peso |
+|:--|--:|
+| La pregunta es causal y los supuestos están dichos con claridad | 20% |
+| Los métodos se aplican bien y el código corre de principio a fin | 30% |
+| La heterogeneidad se valida, no solo se muestra | 20% |
+| La recomendación se sigue de los resultados | 15% |
+| La nota la entiende alguien que no es del área | 15% |
+:::
+
+## La verdad
+
+Así se generaron los datos (el código está en [`simular_taller.py`](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/simular_taller.py)). Ábrelo solo después de terminar.
+
+::: {.callout-tip collapse="true" title="Ver el efecto verdadero"}
+$$
+\tau = 1 + 9\,\Lambda\!\Big(\frac{40 - \text{puntaje}}{6}\Big)\big(0.3 + 0.7\cdot\mathbb 1\{\text{edad} \ge 12\}\big),
+$$
+donde $\Lambda$ es la función logística. El ATE es **3.90**, el ATT **4.76** y el efecto en los no inscritos **3.29**. El programa casi no cambia nada en hogares con puntaje alto, y su efecto llega a 10 puntos para adolescentes de los hogares más pobres. `rural` y `jefa_mujer` **no** cambian el efecto por sí mismas. Elegir al 40% que más se beneficia, conociendo la verdad, daría un efecto promedio de 6.75.
+:::

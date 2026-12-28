@@ -56,6 +56,37 @@ eval  <- causal_forest(X[-tr, ], Yr[-tr], D[-tr], num.trees = 2000, seed = 74)
 prio$bosque <- predict(regla, X[-tr, ])$predictions
 print(rate(eval, prio))
 
+# %% shap
+# Valores de Shapley por simulación: ¿cuánto aporta cada variable al CATE de UNA persona?
+modelo <- causal_forest(X, Yr, D, num.trees = 1000, seed = 75)
+set.seed(75); fondo <- X[sample(nrow(X), 400), ]                      # hogares con los que se compara
+shapley <- function(x, orden_n = nrow(fondo)) {
+  phi <- setNames(numeric(ncol(X)), names(X)); filas <- list(); ord <- replicate(orden_n, sample(ncol(X)))
+  for (i in 1:orden_n) { z <- fondo[i, ]; filas[[length(filas) + 1]] <- z        # parte de un hogar al azar
+    for (j in ord[, i]) { z[j] <- x[j]; filas[[length(filas) + 1]] <- z } }       # y le pone las variables de x, una a una
+  p <- matrix(predict(modelo, do.call(rbind, filas))$predictions, ncol(X) + 1)
+  for (i in 1:orden_n) phi[ord[, i]] <- phi[ord[, i]] + diff(p[, i]) / orden_n
+  phi
+}
+casos <- data.frame(age = c(30, 55), inc = c(20000, 80000), educ = c(12, 16), fsize = c(3, 2), marr = c(0, 1),
+                    twoearn = c(0, 1), db = 0, pira = c(0, 1), hown = c(0, 1))
+sh <- sapply(1:2, function(i) shapley(casos[i, ])); colnames(sh) <- c("joven_ingreso_bajo", "mayor_ingreso_alto")
+base <- mean(predict(modelo, fondo)$predictions)
+print(round(rbind(promedio = base, sh, `= CATE` = base + colSums(sh))))
+
+# %% equidad
+S  <- predict(causal_forest(X, Yr, D, clusters = f, num.trees = 2000, seed = 76))$predictions   # CATE fuera de su pliegue
+g  <- get_scores(causal_forest(X, Yr, D, num.trees = 2000, seed = 71))                          # puntajes para evaluar
+pobre <- X$inc <= median(X$inc); cupo <- 0.3
+top <- function(s, q) s >= quantile(s, 1 - q)
+paridad <- logical(length(S))
+for (p in c(TRUE, FALSE)) paridad[pobre == p] <- top(S[pobre == p], cupo)                       # mismo cupo en cada mitad
+set.seed(76)
+reglas <- list(mayor_efecto = top(S, cupo), paridad = paridad, solo_mitad_pobre = pobre & rank(-S * pobre + 1e9 * !pobre) <= cupo * length(S),
+               azar = runif(length(S)) < cupo)
+print(round(t(sapply(reglas, function(r) c(efecto_medio = mean(g[r]), se = sd(g[r]) / sqrt(sum(r)),
+  `%tratado_mitad_pobre` = 100 * mean(r[pobre]), `%tratado_mitad_rica` = 100 * mean(r[!pobre]))))))
+
 # ----------------------------------------------------------------------
 # SOLUCIONES DE LOS EJERCICIOS (cada una parte de cero)
 # ----------------------------------------------------------------------
