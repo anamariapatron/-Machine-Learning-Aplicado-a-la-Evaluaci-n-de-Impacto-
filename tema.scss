@@ -40,3 +40,12 @@ div.sourceCode:has(+ pre.salida) { margin-bottom: .4rem; }
 .quarto-figure img { border-radius: 4px; }
 div.sourceCode pre, pre.sourceCode { font-size: .8em; }
 span.math.display, .quarto-math-with-attribute, mjx-container[display="true"] { display: block; overflow-x: auto; overflow-y: hidden; max-width: 100%; }
+
+/* Panel izquierdo: módulos en negrita, secciones normales */
+#quarto-sidebar .sidebar-menu-container > ul > li { margin-top: .75rem; }
+#quarto-sidebar .sidebar-menu-container > ul > li > .sidebar-item-container .menu-text { font-weight: 700; color: #17292a; }
+#quarto-sidebar .sidebar-item-container { line-height: 1.3; }
+#quarto-sidebar ul.sidebar-section { margin: .3rem 0 .2rem; padding-left: .9rem; }
+#quarto-sidebar ul.sidebar-section .sidebar-item { margin-top: .4rem; }
+#quarto-sidebar ul.sidebar-section .menu-text { font-weight: 400; }
+#quarto-sidebar .sidebar-link.active .menu-text { color: #0f6b66; text-decoration: underline; text-underline-offset: 3px; }
