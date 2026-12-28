@@ -37,7 +37,7 @@ Por escribir.
 
 Resultados potenciales y contrafactuales · DAGs y supuestos de identificación · Predictive Machine Learning vs. Causal Machine Learning · A/B Testing y CUPED
 
-[Alejandro Sarasti]{.quien}
+[Alejandro Sarasti Sierra]{.quien}
 :::
 :::
 
@@ -73,7 +73,7 @@ ATE vs. CATE · Meta-learners · Causal Tree y Causal Forest · Validación e in
 
 Construcción de contrafactuales · Control Sintético y Synthetic Differences in Differences · Datos faltantes: MCAR, MAR y MNAR · Imputación y análisis de sensibilidad
 
-[Alejandro Sarasti]{.quien}
+[Alejandro Sarasti Sierra]{.quien}
 :::
 :::
 
@@ -85,7 +85,7 @@ Construcción de contrafactuales · Control Sintético y Synthetic Differences i
 
 Heterogeneidad y focalización · AIPW y Policy Learning · Policy Trees · Asignación de recursos bajo restricciones · Spillovers y políticas en producción
 
-[Ana María Patrón Piñerez y Alejandro Sarasti]{.quien}
+[Ana María Patrón Piñerez y Alejandro Sarasti Sierra]{.quien}
 :::
 :::
 

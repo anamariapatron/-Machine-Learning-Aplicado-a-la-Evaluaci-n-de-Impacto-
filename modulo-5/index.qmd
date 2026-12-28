@@ -3,7 +3,7 @@ title: "Módulo 5. De la evaluación a la toma de decisiones"
 ---
 
 ::: {.autores}
-A cargo de Ana María Patrón Piñerez y Alejandro Sarasti
+A cargo de Ana María Patrón Piñerez y Alejandro Sarasti Sierra
 :::
 
 ::: {.pendiente}

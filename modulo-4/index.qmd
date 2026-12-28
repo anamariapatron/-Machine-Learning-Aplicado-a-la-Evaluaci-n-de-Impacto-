@@ -3,7 +3,7 @@ title: "Módulo 4. Construcción de contrafactuales y tratamiento de datos compl
 ---
 
 ::: {.autores}
-A cargo de Alejandro Sarasti
+A cargo de Alejandro Sarasti Sierra
 :::
 
 ::: {.pendiente}

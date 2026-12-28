@@ -3,7 +3,7 @@ title: "Módulo 1. Fundamentos de la evaluación causal y Machine Learning"
 ---
 
 ::: {.autores}
-A cargo de Alejandro Sarasti
+A cargo de Alejandro Sarasti Sierra
 :::
 
 ::: {.pendiente}

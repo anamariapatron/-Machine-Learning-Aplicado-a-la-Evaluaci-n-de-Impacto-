@@ -4,11 +4,11 @@ Libro virtual del curso, hecho con [Quarto](https://quarto.org).
 
 | Módulo | A cargo de |
 |---|---|
-| 1. Fundamentos de la evaluación causal y Machine Learning | Alejandro Sarasti |
+| 1. Fundamentos de la evaluación causal y Machine Learning | Alejandro Sarasti Sierra |
 | 2. Machine Learning para fortalecer la estimación causal | Ana María Patrón Piñerez |
 | 3. Comprendiendo para quiénes funcionan las intervenciones | Ana María Patrón Piñerez |
-| 4. Construcción de contrafactuales y tratamiento de datos complejos | Alejandro Sarasti |
-| 5. De la evaluación a la toma de decisiones | Ana María Patrón Piñerez y Alejandro Sarasti |
+| 4. Construcción de contrafactuales y tratamiento de datos complejos | Alejandro Sarasti Sierra |
+| 5. De la evaluación a la toma de decisiones | Ana María Patrón Piñerez y Alejandro Sarasti Sierra |
 
 ## Publicar por primera vez
 
