@@ -3,51 +3,632 @@ title: "2.1 Alta dimensionalidad y regularización"
 ---
 
 ::: {.objetivo}
-**Al final de este tema podrás:** por escribir.
+**Al final de este tema podrás:**
+
+- explicar por qué MCO falla cuando hay muchos controles;
+- ajustar ridge, lasso y elastic net, y escoger la penalidad por validación cruzada o con la fórmula plug-in;
+- mostrar por qué usar lasso "a secas" sesga un efecto causal, y corregirlo con doble selección.
 :::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 55 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| Motivación y MCO con muchos controles | 10 |
+| Ridge, lasso y elastic net | 15 |
+| Escoger la penalidad | 10 |
+| De predecir a estimar un efecto: doble selección | 10 |
+| Aplicación: convergencia económica | 5 |
+| Ejercicios 1 y 2 (el resto, para la casa) | 5 |
+:::
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/2-1.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/2-1.py)
 
 ## Motivación
 
-::: {.pendiente}
-Por escribir.
-:::
+¿Los países pobres crecen más rápido que los ricos? La teoría de la convergencia dice que sí, *si comparamos países parecidos*. Para hacerlos parecidos hay que controlar por educación, instituciones, comercio, demografía... En los datos de Barro y Lee [-@barrolee1994] hay **90 países y 60 controles posibles**.
 
-## Alta dimensionalidad
+Con esos datos nos quedan dos malas opciones:
 
-::: {.pendiente}
-Por escribir.
-:::
+- **Pocos controles:** riesgo de sesgo por variable omitida.
+- **Todos los controles:** quedan 28 grados de libertad y el error estándar explota.
 
-## Regularización
+La regularización ofrece una tercera: dejar que los datos escojan qué controles importan. El reto es hacerlo sin dañar la inferencia sobre el efecto que nos interesa.
 
-::: {.pendiente}
-Por escribir.
-:::
+## Qué le pasa a MCO cuando $p$ crece
 
-## Ejemplo en código
+Un problema es de **alta dimensión** cuando el número de controles $p$ es grande frente a $n$, no solo cuando $p > n$. También aparece con pocas variables originales: 10 variables con sus cuadrados e interacciones ya son 65 columnas.
+
+Con $Y = X'\beta + \varepsilon$, $\varepsilon \sim (0,\sigma^2)$ y controles gaussianos, el error cuadrático medio de MCO es
+
+$$
+\underbrace{\sigma^2\Big(1 - \frac{p}{n}\Big)}_{\text{en los datos de entrenamiento}}
+\qquad\text{y}\qquad
+\underbrace{\sigma^2\Big(1 + \frac{p}{n-p-1}\Big)}_{\text{en datos nuevos}} .
+$$ {#eq-riesgo-mco}
+
+El ajuste *parece* mejorar con cada variable, mientras que la predicción empeora. Cuando $p \to n$, el error fuera de muestra se va a infinito. Cuando $p > n$, la matriz $X'X$ no es invertible y MCO ni siquiera está definido.
+
+![Error de MCO con n = 100 según el número de controles. Entrenar y predecir cuentan historias opuestas.](../imagenes/riesgo-mco.png){#fig-riesgo-mco}
+
+Compruébalo por simulación. Solo $X_1$ importa; todo lo demás es ruido:
 
 ::: {.panel-tabset group="lenguaje"}
 ## R
 
 ```r
-# Código en R
+set.seed(1)
+n <- 100; sigma <- 1
+riesgo <- function(p, B = 200) {
+  r <- replicate(B, {
+    X <- matrix(rnorm(n * p), n)
+    y <- X[, 1] + rnorm(n, sd = sigma)          # solo X1 importa
+    aj <- lm.fit(X, y)
+    Xn <- matrix(rnorm(1000 * p), 1000)         # datos nuevos
+    c(dentro = mean(aj$residuals^2),
+      fuera  = mean((Xn[, 1] + rnorm(1000, sd = sigma) - Xn %*% aj$coefficients)^2))
+  })
+  rowMeans(r)
+}
+ps <- c(1, 10, 25, 50, 75, 90)
+print(round(data.frame(p = ps, t(sapply(ps, riesgo))), 2), row.names = FALSE)
+```
+
+```{.default .salida}
+  p dentro fuera
+  1   0.98  1.01
+ 10   0.91  1.11
+ 25   0.74  1.32
+ 50   0.51  2.03
+ 75   0.26  4.15
+ 90   0.10 10.90
 ```
 
 ## Python
 
 ```python
-# Código en Python
+import numpy as np, pandas as pd
+rng = np.random.default_rng(1)
+n, sigma = 100, 1.0
+
+def riesgo(p, B=200):
+    dentro, fuera = [], []
+    for _ in range(B):
+        X = rng.normal(size=(n, p))
+        y = X[:, 0] + rng.normal(scale=sigma, size=n)      # solo X1 importa
+        b = np.linalg.lstsq(X, y, rcond=None)[0]
+        Xn = rng.normal(size=(1000, p))                    # datos nuevos
+        yn = Xn[:, 0] + rng.normal(scale=sigma, size=1000)
+        dentro.append(np.mean((y - X @ b)**2)); fuera.append(np.mean((yn - Xn @ b)**2))
+    return np.mean(dentro), np.mean(fuera)
+
+ps = [1, 10, 25, 50, 75, 90]
+tab = pd.DataFrame([(p, *riesgo(p)) for p in ps], columns=["p", "dentro", "fuera"])
+print(tab.round(2).to_string(index=False))
 ```
+
+```{.default .salida}
+ p  dentro  fuera
+ 1    0.99   1.01
+10    0.90   1.11
+25    0.76   1.33
+50    0.49   2.02
+75    0.25   4.05
+90    0.11  10.98
+```
+:::
+
+Con $p = 50$, la fórmula predice $1 + 50/49 \approx 2.02$ y la simulación da prácticamente lo mismo. Con $p = 90$, el error dentro de muestra es cercano a 0.1 y fuera de muestra es de alrededor de 11.
+
+## Regularización: aceptar sesgo para bajar varianza
+
+La idea es penalizar los coeficientes grandes:
+
+$$
+\hat\beta = \arg\min_{b}\; \frac{1}{2n}\sum_{i=1}^n (Y_i - X_i'b)^2 + \lambda \Big[\alpha \sum_j |b_j| + \frac{1-\alpha}{2}\sum_j b_j^2\Big].
+$$ {#eq-penalizado}
+
+| Método | $\alpha$ | Qué hace | Cuándo conviene |
+|:--|:-:|:--|:--|
+| Ridge [@hoerl1970] | 0 | Encoge todos, no elimina ninguno | Muchos efectos pequeños, controles muy correlacionados |
+| Lasso [@tibshirani1996] | 1 | Encoge y pone algunos en cero | Pocos efectos importantes (modelo *disperso*) |
+| Elastic net | entre 0 y 1 | Mezcla de ambos | Grupos de variables correlacionadas |
+
+### Por qué el lasso elimina variables
+
+La penalidad equivale a una restricción sobre el tamaño de los coeficientes. La región del lasso tiene esquinas sobre los ejes y la solución suele caer en una de ellas, es decir, con algún coeficiente exactamente en cero. La de ridge es redonda y eso casi nunca ocurre.
+
+![La solución es el primer punto donde las curvas de nivel de MCO tocan la región permitida.](../imagenes/geometria-lasso-ridge.png){#fig-geometria}
+
+Si los controles son ortonormales ($X'X/n = I$), hay solución exacta en términos del coeficiente de MCO:
+
+$$
+\hat\beta_j^{\text{ridge}} = \frac{\hat\beta_j}{1+\lambda},
+\qquad
+\hat\beta_j^{\text{lasso}} = \operatorname{signo}(\hat\beta_j)\,\max\{|\hat\beta_j| - \lambda,\, 0\}.
+$$ {#eq-umbral}
+
+Ridge encoge en proporción. Lasso resta una cantidad fija y corta en cero lo que quede por debajo de $\lambda$.
+
+![Regla de cada método con controles ortonormales.](../imagenes/umbral.png){#fig-umbral width=75%}
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+b <- c(-3, -1, -0.4, 0, 0.4, 1, 3)              # coeficientes de MCO
+lambda <- 0.5
+ridge <- b / (1 + lambda)
+lasso <- sign(b) * pmax(abs(b) - lambda, 0)
+print(round(data.frame(mco = b, ridge, lasso), 2), row.names = FALSE)
+```
+
+```{.default .salida}
+  mco ridge lasso
+ -3.0 -2.00  -2.5
+ -1.0 -0.67  -0.5
+ -0.4 -0.27   0.0
+  0.0  0.00   0.0
+  0.4  0.27   0.0
+  1.0  0.67   0.5
+  3.0  2.00   2.5
+```
+
+## Python
+
+```python
+b = np.array([-3, -1, -0.4, 0, 0.4, 1, 3])                 # coeficientes de MCO
+lam = 0.5
+ridge = b / (1 + lam)
+lasso = np.sign(b) * np.maximum(np.abs(b) - lam, 0)
+print(pd.DataFrame({"mco": b, "ridge": ridge, "lasso": lasso}).round(2).to_string(index=False))
+```
+
+```{.default .salida}
+ mco  ridge  lasso
+-3.0  -2.00   -2.5
+-1.0  -0.67   -0.5
+-0.4  -0.27   -0.0
+ 0.0   0.00    0.0
+ 0.4   0.27    0.0
+ 1.0   0.67    0.5
+ 3.0   2.00    2.5
+```
+:::
+
+::: {.callout-warning title="Estandariza siempre"}
+La penalidad depende de las unidades. Si mides el ingreso en miles en lugar de pesos, su coeficiente se multiplica por mil y queda mucho más penalizado. `glmnet` estandariza por defecto; en `scikit-learn` tienes que hacerlo tú con `StandardScaler`.
+:::
+
+### Dispersión: el supuesto detrás del lasso
+
+El lasso funciona si el modelo es **aproximadamente disperso**: ordenando los coeficientes de mayor a menor, decaen rápido, $|\beta|_{(j)} \le A\, j^{-a}$ con $a > 1/2$. No se necesita que los demás sean exactamente cero, solo que unos pocos basten para aproximar bien la función. Si $s$ es ese número efectivo de variables, el error de predicción cumple
+
+$$
+\sqrt{E_n[(X'\hat\beta - X'\beta)^2]} \;\lesssim\; \sigma\sqrt{\frac{s \log p}{n}} .
+$$ {#eq-tasa-lasso}
+
+El costo de no saber cuáles variables importan es apenas $\log p$. Por eso se puede tener $p$ mucho mayor que $n$, siempre que $s$ sea pequeño.
+
+## Escoger la penalidad $\lambda$
+
+### Validación cruzada
+
+1. Divide la muestra en $K$ partes.
+2. Para cada $\lambda$, entrena con $K-1$ partes y mide el error en la que falta.
+3. Escoge el $\lambda$ con menor error promedio.
+
+Está pensada para **predecir**. En el ejemplo hay 200 observaciones, 300 controles y solo 5 importan:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(glmnet)
+set.seed(2)
+n <- 200; p <- 300; s <- 5
+beta <- c(rep(1, s), rep(0, p - s))
+X <- matrix(rnorm(n * p), n);  y  <- drop(X %*% beta) + rnorm(n)
+Xn <- matrix(rnorm(5000 * p), 5000); yn <- drop(Xn %*% beta) + rnorm(5000)
+
+evalua <- function(alpha) {
+  cv <- cv.glmnet(X, y, alpha = alpha)          # alpha: 1 lasso, 0 ridge
+  b  <- as.numeric(coef(cv, s = "lambda.min"))[-1]
+  c(ecm_fuera = mean((yn - predict(cv, Xn, s = "lambda.min"))^2),
+    seleccionadas = sum(b != 0),
+    de_las_5_verdaderas = sum(b[1:s] != 0))
+}
+print(round(rbind(ridge = evalua(0), elastic_net = evalua(0.5), lasso = evalua(1)), 2))
+```
+
+```{.default .salida}
+            ecm_fuera seleccionadas de_las_5_verdaderas
+ridge            4.78           300                   5
+elastic_net      1.20            27                   5
+lasso            1.13            14                   5
+```
+
+## Python
+
+```python
+from sklearn.linear_model import RidgeCV, LassoCV, ElasticNetCV
+rng = np.random.default_rng(2)
+n, p, s = 200, 300, 5
+beta = np.r_[np.ones(s), np.zeros(p - s)]
+X = rng.normal(size=(n, p));  y = X @ beta + rng.normal(size=n)
+Xn = rng.normal(size=(5000, p)); yn = Xn @ beta + rng.normal(size=5000)
+
+modelos = {"ridge": RidgeCV(alphas=np.logspace(-1, 4, 50)),
+           "elastic_net": ElasticNetCV(l1_ratio=0.5, cv=10),
+           "lasso": LassoCV(cv=10)}
+filas = []
+for nombre, m in modelos.items():
+    m.fit(X, y)
+    filas.append((nombre, np.mean((yn - m.predict(Xn))**2),
+                  np.sum(m.coef_ != 0), np.sum(m.coef_[:s] != 0)))
+print(pd.DataFrame(filas, columns=["modelo", "ecm_fuera", "seleccionadas",
+                                   "de_las_5_verdaderas"]).round(2).to_string(index=False))
+```
+
+```{.default .salida}
+     modelo  ecm_fuera  seleccionadas  de_las_5_verdaderas
+      ridge       3.58            300                    5
+elastic_net       1.41             54                    5
+      lasso       1.23             41                    5
+```
+:::
+
+Lasso aprovecha que el modelo es disperso y ridge no. Fíjate también en que el lasso con validación cruzada **elige de más**: encuentra las 5 verdaderas y se lleva varias que son ruido.
+
+### Penalidad plug-in y post-lasso
+
+Belloni, Chernozhukov y Hansen [-@belloni2014] usan una penalidad que sale de la teoría. Con la función objetivo $\frac1n\sum_i (Y_i - X_i'b)^2 + \frac{\lambda}{n}\sum_j \hat\psi_j|b_j|$:
+
+$$
+\lambda = 2c\sqrt{n}\;\Phi^{-1}\!\Big(1 - \frac{\gamma}{2p}\Big),
+\qquad
+\hat\psi_j = \sqrt{\tfrac1n\textstyle\sum_i X_{ij}^2\hat\varepsilon_i^2},
+$$ {#eq-plugin}
+
+con $c = 1.1$ y $\gamma = 0.1/\log n$. El cuantil normal hace que $\lambda$ domine, con probabilidad alta, a la mayor correlación espuria entre el ruido y los $p$ controles. Los pesos $\hat\psi_j$ permiten heterocedasticidad.
+
+El **post-lasso** vuelve a estimar por MCO con las variables elegidas, para quitar el encogimiento.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(hdm)
+pi_ <- rlasso(X, y)                              # post-lasso con penalidad plug-in
+cat("Variables elegidas:", which(pi_$beta != 0), "\n")
+cat("ECM fuera de muestra:", round(mean((yn - predict(pi_, Xn))^2), 2), "\n")
+```
+
+```{.default .salida}
+Variables elegidas: 1 2 3 4 5
+ECM fuera de muestra: 0.98
+```
+
+## Python
+
+```python
+from scipy.stats import norm
+from sklearn.linear_model import Lasso
+
+def rlasso(X, y, c=1.1, iteraciones=15):
+    """Post-lasso con penalidad plug-in (errores heterocedásticos)."""
+    n, p = X.shape
+    mx, my = X.mean(0), y.mean(); Xc, yc = X - mx, y - my
+    lam = 2 * c * np.sqrt(n) * norm.ppf(1 - (0.1 / np.log(n)) / (2 * p))
+    e = yc.copy()
+    for _ in range(iteraciones):
+        psi = np.sqrt(np.mean(Xc**2 * e[:, None]**2, axis=0))      # pesos por variable
+        m = Lasso(alpha=lam / (2 * n), fit_intercept=False, max_iter=10000).fit(Xc / psi, yc)
+        S = np.flatnonzero(m.coef_)
+        b = np.zeros(p)
+        if len(S): b[S] = np.linalg.lstsq(Xc[:, S], yc, rcond=None)[0]   # post-lasso
+        e = yc - Xc @ b
+    return dict(beta=b, S=S, resid=e, predict=lambda Z: my + (Z - mx) @ b)
+
+pi_ = rlasso(X, y)
+print("Variables elegidas:", pi_["S"] + 1)
+print("ECM fuera de muestra:", round(np.mean((yn - pi_["predict"](Xn))**2), 2))
+```
+
+```{.default .salida}
+Variables elegidas: [1 2 3 4 5]
+ECM fuera de muestra: 1.01
+```
+:::
+
+Ahora elige exactamente las 5 correctas y el error queda cerca de 1, el mínimo posible con $\sigma^2 = 1$.
+
+::: {.callout-note title="¿Cuál uso?"}
+Para predecir, validación cruzada. Para escoger controles antes de hacer inferencia, plug-in: es más estricta y tiene garantías teóricas.
+:::
+
+## De predecir a estimar un efecto
+
+Ahora interesa **un** coeficiente:
+
+$$
+Y = \theta D + X'\beta + \varepsilon .
+$$
+
+La receta tentadora es correr un lasso de $Y$ sobre $D$ y $X$, quedarse con los controles elegidos y hacer MCO. **Está mal.** El lasso de $Y$ descarta los controles que ayudan poco a predecir $Y$, aunque expliquen mucho de $D$. Esos son justo los que generan sesgo por variable omitida:
+
+$$
+\text{sesgo} = \underbrace{\text{efecto de } X_j \text{ en } Y}_{\text{moderado: el lasso lo ignora}} \times \underbrace{\text{relación de } X_j \text{ con } D}_{\text{fuerte}} .
+$$
+
+![Un control débil para Y pero fuerte para D: el error de selección más peligroso.](../imagenes/doble-seleccion.png){#fig-doble width=75%}
+
+**Doble selección** [@belloni2014]:
+
+1. Lasso de $Y$ sobre $X$. Guarda las variables elegidas, $S_Y$.
+2. Lasso de $D$ sobre $X$. Guarda las variables elegidas, $S_D$.
+3. MCO de $Y$ sobre $D$ y la **unión** $S_Y \cup S_D$, con errores estándar robustos.
+
+Un control solo queda por fuera si es débil en *las dos* ecuaciones, y entonces el sesgo es un producto de dos números pequeños. Esa idea del producto reaparece en todo el módulo.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(hdm)
+set.seed(3)
+una <- function(n = 100, p = 200, theta = 1) {
+  X <- matrix(rnorm(n * p), n)
+  D <- 0.8 * X[, 1] + rnorm(n)                   # X1 explica mucho a D
+  Y <- theta * D + 0.3 * X[, 1] + rnorm(n)       # y un poco a Y
+  # Selección simple: lasso de Y en (D, X) sin penalizar D, y luego MCO
+  S <- which(rlasso(resid(lm(X ~ D)), resid(lm(Y ~ D)))$beta != 0)
+  simple <- if (length(S)) coef(lm(Y ~ D + X[, S]))["D"] else coef(lm(Y ~ D))["D"]
+  # Doble selección: unión de lo que explica a Y y lo que explica a D
+  doble <- rlassoEffect(X, Y, D, method = "double selection")$alpha
+  c(simple = unname(simple), doble = unname(doble))
+}
+r <- replicate(500, una())
+print(round(cbind(media = rowMeans(r), sesgo = rowMeans(r) - 1, desv_est = apply(r, 1, sd)), 3))
+```
+
+```{.default .salida}
+       media  sesgo desv_est
+simple 1.134  0.134    0.098
+doble  0.996 -0.004    0.101
+```
+
+## Python
+
+```python
+from joblib import Parallel, delayed
+
+def mco(y, Z):
+    Z = np.column_stack([np.ones(len(y)), Z]); return np.linalg.lstsq(Z, y, rcond=None)[0]
+
+def una(semilla, n=100, p=200, theta=1):
+    rng = np.random.default_rng(semilla)
+    X = rng.normal(size=(n, p))
+    D = 0.8 * X[:, 0] + rng.normal(size=n)                 # X1 explica mucho a D
+    Y = theta * D + 0.3 * X[:, 0] + rng.normal(size=n)     # y un poco a Y
+    # Selección simple: lasso de Y en (D, X) sin penalizar D, y luego MCO
+    aux = lambda v: v - np.column_stack([np.ones(n), D]) @ mco(v, D)
+    S = rlasso(np.apply_along_axis(aux, 0, X), aux(Y))["S"]
+    simple = mco(Y, np.column_stack([D, X[:, S]]))[1]
+    # Doble selección: unión de lo que explica a Y y lo que explica a D
+    U = np.union1d(rlasso(X, Y)["S"], rlasso(X, D)["S"]).astype(int)
+    return simple, mco(Y, np.column_stack([D, X[:, U]]))[1]
+
+r = np.array(Parallel(n_jobs=-1)(delayed(una)(i) for i in range(500)))
+print(pd.DataFrame({"media": r.mean(0), "sesgo": r.mean(0) - 1, "desv_est": r.std(0)},
+                   index=["simple", "doble"]).round(3))
+```
+
+```{.default .salida}
+        media  sesgo  desv_est
+simple  1.152  0.152     0.080
+doble   1.016  0.016     0.106
+```
+:::
+
+La selección simple queda sesgada hacia arriba entre 13% y 15%. La doble selección queda prácticamente centrada en 1, con una dispersión parecida.
+
+## Aplicación: ¿hay convergencia económica?
+
+$Y$ es el crecimiento del PIB per cápita, $D$ el logaritmo del PIB inicial y $X$ los 60 controles. Si hay convergencia, $\theta < 0$.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+cr <- read.csv(paste0(url, "crecimiento.csv"))
+Y <- cr$Outcome; D <- cr$gdpsh465
+X <- as.matrix(cr[, !(names(cr) %in% c("Outcome", "intercept", "gdpsh465"))])
+cat("n =", nrow(X), " controles =", ncol(X), "\n")
+
+mco <- summary(lm(Y ~ D + X))$coefficients["D", 1:2]
+ds  <- rlassoEffect(X, Y, D, method = "double selection")
+po  <- rlassoEffect(X, Y, D, method = "partialling out")
+tab <- rbind(MCO = mco, doble_seleccion = c(ds$alpha, ds$se), partialling_out = c(po$alpha, po$se))
+colnames(tab) <- c("efecto", "error_est")
+print(round(cbind(tab, ic_inf = tab[, 1] - 1.96 * tab[, 2], ic_sup = tab[, 1] + 1.96 * tab[, 2]), 3))
+```
+
+```{.default .salida}
+n = 90  controles = 60
+                efecto error_est ic_inf ic_sup
+MCO             -0.009     0.030 -0.068  0.049
+doble_seleccion -0.050     0.016 -0.081 -0.019
+partialling_out -0.050     0.014 -0.077 -0.022
+```
+
+## Python
+
+```python
+import statsmodels.api as sm
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+cr = pd.read_csv(url + "crecimiento.csv")
+Y, D = cr["Outcome"].to_numpy(), cr["gdpsh465"].to_numpy()
+X = cr.drop(columns=["Outcome", "intercept", "gdpsh465"]).to_numpy(float)
+print("n =", X.shape[0], " controles =", X.shape[1])
+
+m = sm.OLS(Y, sm.add_constant(np.column_stack([D, X]))).fit()
+fila = {"MCO": (m.params[1], m.bse[1])}
+sY, sD = rlasso(X, Y), rlasso(X, D)
+U = np.union1d(sY["S"], sD["S"]).astype(int)
+m = sm.OLS(Y, sm.add_constant(np.column_stack([D, X[:, U]]))).fit(cov_type="HC1")
+fila["doble_seleccion"] = (m.params[1], m.bse[1])
+m = sm.OLS(sY["resid"], sD["resid"]).fit(cov_type="HC1")
+fila["partialling_out"] = (m.params[0], m.bse[0])
+tab = pd.DataFrame(fila, index=["efecto", "error_est"]).T
+tab["ic_inf"] = tab.efecto - 1.96 * tab.error_est; tab["ic_sup"] = tab.efecto + 1.96 * tab.error_est
+print(tab.round(3))
+```
+
+```{.default .salida}
+n = 90  controles = 60
+                 efecto  error_est  ic_inf  ic_sup
+MCO              -0.009      0.030  -0.068   0.049
+doble_seleccion  -0.044      0.017  -0.078  -0.011
+partialling_out  -0.044      0.016  -0.077  -0.012
+```
+:::
+
+**Cómo leerlo.** MCO con todos los controles da un intervalo tan ancho que no permite concluir nada. Con doble selección, el efecto está entre $-0.044$ y $-0.050$ y el intervalo excluye el cero: los países que parten más pobres crecen más rápido, *condicional* en sus características. R y Python difieren un poco porque implementan distinto las iteraciones de la penalidad y los errores estándar.
+
+::: {.callout-important title="Lo que el lasso no resuelve"}
+Elegir controles con ML no vuelve creíble un diseño que no lo es. Sigue haciendo falta que, *dado $X$*, no haya confusores sin observar. Tampoco debes meter en $X$ variables afectadas por el tratamiento: el lasso las escogería feliz.
 :::
 
 ## Ejercicios
 
-::: {.pendiente}
-Por escribir.
+**1. Umbral del lasso.** Con controles ortonormales, minimiza $\frac12(\hat\beta_j - b)^2 + \lambda|b|$ y deduce la @eq-umbral.
+
+::: {.callout-tip collapse="true" title="Solución"}
+Si $b > 0$, la condición de primer orden es $-(\hat\beta_j - b) + \lambda = 0$, o sea $b = \hat\beta_j - \lambda$, que es positivo solo si $\hat\beta_j > \lambda$. El caso $b<0$ es simétrico: $b = \hat\beta_j + \lambda$ si $\hat\beta_j < -\lambda$. Si $|\hat\beta_j| \le \lambda$, la derivada por la derecha en cero es $-\hat\beta_j + \lambda \ge 0$ y por la izquierda es $-\hat\beta_j - \lambda \le 0$. Entonces el mínimo está en $b = 0$.
+:::
+
+**2. Lasso con ruido puro (computacional).** Genera $Y$ independiente de 200 controles, con $n = 100$. Repite 50 veces. ¿Cuántas variables elige el lasso con validación cruzada? ¿Y con la penalidad plug-in?
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(glmnet); library(hdm)
+set.seed(101)
+r <- replicate(50, { X <- matrix(rnorm(100 * 200), 100); y <- rnorm(100)      # y no depende de X
+  c(cv = sum(coef(cv.glmnet(X, y), s = "lambda.min")[-1] != 0), plugin = sum(rlasso(X, y)$beta != 0)) })
+print(rbind(promedio_elegidas = rowMeans(r), veces_que_elige_alguna = rowMeans(r > 0)))
+```
+
+```{.default .salida}
+                         cv plugin
+promedio_elegidas      6.06   0.02
+veces_que_elige_alguna 0.50   0.02
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd
+from scipy.stats import norm
+from sklearn.linear_model import Lasso, LassoCV
+
+def rlasso_S(X, y, c=1.1):                          # variables que elige el lasso plug-in
+    n, p = X.shape; X = X - X.mean(0); y = y - y.mean(); e = y
+    lam = 2 * c * np.sqrt(n) * norm.ppf(1 - (0.1 / np.log(n)) / (2 * p))
+    for _ in range(15):
+        psi = np.sqrt(np.mean(X**2 * e[:, None]**2, axis=0))
+        S = np.flatnonzero(Lasso(alpha=lam / (2 * n), fit_intercept=False).fit(X / psi, y).coef_)
+        e = y - X[:, S] @ np.linalg.lstsq(X[:, S], y, rcond=None)[0] if len(S) else y
+    return S
+
+rng = np.random.default_rng(101); r = []
+for _ in range(50):
+    X, y = rng.normal(size=(100, 200)), rng.normal(size=100)                    # y no depende de X
+    r.append((np.sum(LassoCV(cv=10).fit(X, y).coef_ != 0), len(rlasso_S(X, y))))
+r = np.array(r)
+print(pd.DataFrame([r.mean(0), (r > 0).mean(0)], columns=["cv", "plugin"], index=["promedio_elegidas", "veces_que_elige_alguna"]))
+```
+
+```{.default .salida}
+                          cv  plugin
+promedio_elegidas       4.22     0.0
+veces_que_elige_alguna  0.44     0.0
+```
+:::
+
+La validación cruzada elige alguna variable en casi la mitad de las muestras, y en promedio se lleva entre 4 y 6, aunque ninguna sirve. La plug-in casi nunca lo hace: está calibrada justo para eso.
+:::
+
+**3. ¿Cuándo es peor la selección simple? (computacional).** Repite la simulación de esta sección variando el efecto de $X_1$ sobre $Y$ entre 0 y 1.6. Antes de correrla, dibuja la forma que esperas para el sesgo.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+una <- function(b, n = 100, p = 200) {
+  X <- matrix(rnorm(n * p), n); D <- 0.8 * X[, 1] + rnorm(n); Y <- D + b * X[, 1] + rnorm(n)
+  S <- which(rlasso(resid(lm(X ~ D)), resid(lm(Y ~ D)))$beta != 0)
+  c(simple = unname(coef(if (length(S)) lm(Y ~ D + X[, S]) else lm(Y ~ D))["D"]) - 1,
+    doble = unname(rlassoEffect(X, Y, D, method = "double selection")$alpha) - 1) }
+b <- c(0, 0.2, 0.4, 0.8, 1.6)
+print(round(cbind(coef_X1 = b, t(sapply(b, function(v) rowMeans(replicate(100, una(v)))))), 3))
+```
+
+```{.default .salida}
+     coef_X1 simple  doble
+[1,]     0.0  0.011  0.008
+[2,]     0.2  0.099  0.004
+[3,]     0.4  0.148 -0.003
+[4,]     0.8  0.014 -0.014
+[5,]     1.6  0.003 -0.003
+```
+
+## Python
+
+```python
+def coefD(Y, *Z): return np.linalg.lstsq(np.column_stack([np.ones(len(Y)), *Z]), Y, rcond=None)[0][1]
+
+def una(b, n=100, p=200):
+    X = rng.normal(size=(n, p)); D = 0.8 * X[:, 0] + rng.normal(size=n); Y = D + b * X[:, 0] + rng.normal(size=n)
+    W = np.column_stack([np.ones(n), D]); res = lambda v: v - W @ np.linalg.lstsq(W, v, rcond=None)[0]
+    U = np.union1d(rlasso_S(X, Y), rlasso_S(X, D)).astype(int)
+    return coefD(Y, D, X[:, rlasso_S(res(X), res(Y))]) - 1, coefD(Y, D, X[:, U]) - 1
+
+print(pd.DataFrame([(b, *np.mean([una(b) for _ in range(100)], axis=0)) for b in (0, 0.2, 0.4, 0.8, 1.6)],
+                   columns=["coef_X1", "simple", "doble"]).round(3).to_string(index=False))
+```
+
+```{.default .salida}
+ coef_X1  simple  doble
+     0.0  -0.003  0.005
+     0.2   0.090  0.009
+     0.4   0.171  0.004
+     0.8   0.187 -0.009
+     1.6  -0.001 -0.002
+```
+:::
+
+El sesgo tiene forma de joroba. Con efecto cero no hay nada que omitir. Con efecto muy grande, el lasso de $Y$ sí ve la variable. El peligro está en los efectos **intermedios**: suficientemente grandes para sesgar y suficientemente pequeños para pasar inadvertidos. La doble selección se mantiene cerca de cero en todos los casos.
+:::
+
+**4. Interpretación.** Un colega corre un lasso de salario sobre 300 variables, ve que "sexo" quedó en cero y concluye que no hay brecha salarial. ¿Qué le respondes?
+
+::: {.callout-tip collapse="true" title="Solución"}
+Que un cero del lasso no es una prueba de que el efecto sea cero. Dice que esa variable no mejora la predicción lo suficiente *dadas las otras 299*, varias de las cuales (ocupación, horas, sector) pueden estar capturando la brecha. Además, el coeficiente está encogido y no tiene error estándar válido. Lo correcto es definir sexo como $D$, decidir qué controles tienen sentido y usar doble selección o DML.
+:::
+
+**5. Para la casa (computacional).** Con los datos de crecimiento, agrega como controles los cuadrados de las 60 variables. ¿Qué pasa con MCO? ¿Cambia la conclusión con doble selección?
+
+::: {.callout-tip collapse="true" title="Pista"}
+Ahora $p = 120 > n = 90$: MCO con todos los controles no está definido. La doble selección sí corre; compara qué variables elige con y sin los cuadrados.
 :::
 
 ## Para leer más
 
-::: {.pendiente}
-Por escribir.
-:::
+- @belloni2014, el artículo de la doble selección.
+- @chernozhukovlibro, capítulos sobre lasso e inferencia en alta dimensión.
+- El [capítulo de regresión penalizada](https://www.causalmlbook.com/penalized-regression-methods.html) de @yuksel y el [de convergencia](https://alexanderquispe.github.io/ml_book/testing-the-convergence-hypothesis.html) de @quispe, que inspiraron varios ejemplos.

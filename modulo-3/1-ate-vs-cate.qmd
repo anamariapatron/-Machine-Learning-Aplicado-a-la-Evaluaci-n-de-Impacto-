@@ -3,51 +3,522 @@ title: "3.1 ATE vs. CATE"
 ---
 
 ::: {.objetivo}
-**Al final de este tema podrás:** por escribir.
+**Al final de este tema podrás:**
+
+- distinguir ATE, ATT, GATE, CATE y efecto individual, y decir cuáles se pueden identificar;
+- estimar efectos por grupo sin caer en la trampa de las comparaciones múltiples;
+- usar los puntajes AIPW para analizar heterogeneidad con herramientas de regresión.
 :::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 40 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| Motivación y definiciones | 10 |
+| Identificación | 5 |
+| Subgrupos y comparaciones múltiples | 10 |
+| Puntajes AIPW: GATE y proyección lineal | 10 |
+| Ejercicios | 5 |
+:::
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-1.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-1.py)
 
 ## Motivación
 
-::: {.pendiente}
-Por escribir.
-:::
+Un programa de empleo sube el ingreso 100 mil pesos en promedio. ¿Lo ampliamos? Depende de qué hay detrás de ese promedio. Puede ser que todos ganen 100 mil, o que la mitad gane 300 mil y la otra mitad *pierda* 100 mil. El promedio es el mismo y la decisión de política es completamente distinta.
+
+![El ATE resume; el CATE describe para quién funciona.](../imagenes/ate-vs-cate.png){#fig-ate-cate width=85%}
+
+El Módulo 2 se concentró en estimar bien **un número**. Este módulo busca estimar bien **una función**.
 
 ## Average Treatment Effects (ATE)
 
-::: {.pendiente}
-Por escribir.
-:::
+Con resultados potenciales $Y(1)$ y $Y(0)$:
+
+| Parámetro | Definición | Responde |
+|:--|:--|:--|
+| Efecto individual (ITE) | $Y_i(1) - Y_i(0)$ | ¿Cuánto cambió *esta* persona? |
+| ATE | $E[Y(1) - Y(0)]$ | ¿Y si tratamos a todos? |
+| ATT | $E[Y(1) - Y(0)\mid D = 1]$ | ¿Sirvió para quienes lo recibieron? |
+| GATE | $E[Y(1) - Y(0)\mid G = g]$ | ¿Sirve para el grupo $g$? |
+| CATE | $\tau(x) = E[Y(1) - Y(0)\mid X = x]$ | ¿Sirve para personas con características $x$? |
 
 ## Conditional Average Treatment Effects (CATE)
 
-::: {.pendiente}
-Por escribir.
+Todos los demás promedios salen del CATE:
+
+$$
+\text{ATE} = E[\tau(X)],
+\qquad
+\text{ATT} = E[\tau(X)\mid D=1],
+\qquad
+\text{GATE}_g = E[\tau(X)\mid G = g] .
+$$ {#eq-agregar}
+
+::: {.callout-warning title="El CATE no es el efecto individual"}
+Dos personas con el mismo $X$ pueden reaccionar distinto. El CATE es el promedio entre personas *parecidas en lo que observamos*. El efecto individual no se identifica nunca, ni siquiera con un experimento perfecto: jamás vemos $Y_i(1)$ y $Y_i(0)$ a la vez. Tampoco se identifica su varianza, porque depende de la correlación entre $Y(1)$ y $Y(0)$. Desconfía de quien venda "el efecto para cada cliente".
 :::
 
-## Ejemplo en código
+### Identificación
+
+Con **independencia condicional**, $(Y(0),Y(1)) \perp D \mid X$, y **traslape**, $0 < e(X) < 1$:
+
+$$
+\tau(x) = E[Y\mid D = 1, X = x] - E[Y\mid D = 0, X = x] .
+$$ {#eq-ident-cate}
+
+Son los supuestos de siempre, con una exigencia adicional: el traslape se necesita **en cada** $x$ donde quieras conocer el efecto. Si nadie mayor de 60 recibió el programa, los datos no dicen nada sobre ese grupo.
+
+### Un ejemplo donde conocemos la verdad
+
+Un experimento donde el efecto es mayor para las mujeres y cae con la edad:
 
 ::: {.panel-tabset group="lenguaje"}
 ## R
 
 ```r
-# Código en R
+set.seed(40)
+n <- 4000
+edad <- runif(n, 20, 60); mujer <- rbinom(n, 1, 0.5); X <- cbind(edad, mujer)
+tau <- 2 + 1.5 * mujer - 0.05 * (edad - 40)        # CATE verdadero
+D <- rbinom(n, 1, 0.5)                             # experimento
+Y0 <- 10 + 0.1 * edad + rnorm(n); Y <- Y0 + D * tau
+cat("ATE verdadero:", round(mean(tau), 2), "  diferencia de medias:", round(mean(Y[D == 1]) - mean(Y[D == 0]), 2), "\n")
+grupo <- interaction(ifelse(mujer == 1, "mujer", "hombre"), cut(edad, c(20, 40, 60), include.lowest = TRUE))
+est <- sapply(split(data.frame(Y, D, tau), grupo), function(g)
+  c(estimado = mean(g$Y[g$D == 1]) - mean(g$Y[g$D == 0]), verdadero = mean(g$tau), n = nrow(g)))
+print(round(t(est), 2))
+```
+
+```{.default .salida}
+ATE verdadero: 2.75   diferencia de medias: 2.73
+               estimado verdadero    n
+hombre.[20,40]     2.47      2.51  986
+mujer.[20,40]      4.00      4.01  954
+hombre.(40,60]     1.52      1.50  997
+mujer.(40,60]      2.99      3.00 1063
 ```
 
 ## Python
 
 ```python
-# Código en Python
+import numpy as np, pandas as pd
+import statsmodels.formula.api as smf
+rng = np.random.default_rng(40)
+n = 4000
+edad, mujer = rng.uniform(20, 60, n), rng.binomial(1, 0.5, n)
+tau = 2 + 1.5 * mujer - 0.05 * (edad - 40)         # CATE verdadero
+D = rng.binomial(1, 0.5, n)                        # experimento
+Y = 10 + 0.1 * edad + rng.normal(size=n) + D * tau
+d = pd.DataFrame(dict(Y=Y, D=D, tau=tau, edad=edad - 40, mujer=mujer))
+print("ATE verdadero:", round(tau.mean(), 2), "  diferencia de medias:", round(Y[D == 1].mean() - Y[D == 0].mean(), 2))
+d["grupo"] = np.where(mujer == 1, "mujer", "hombre") + np.where(edad <= 40, " 20-40", " 40-60").astype(object)
+print(pd.DataFrame({g: dict(estimado=x.Y[x.D == 1].mean() - x.Y[x.D == 0].mean(), verdadero=x.tau.mean(), n=len(x))
+                    for g, x in d.groupby("grupo")}).T.round(2))
 ```
+
+```{.default .salida}
+ATE verdadero: 2.77   diferencia de medias: 2.71
+              estimado  verdadero       n
+hombre 20-40      2.52       2.50  1046.0
+hombre 40-60      1.57       1.50   959.0
+mujer 20-40       4.00       4.02  1009.0
+mujer 40-60       2.87       2.99   986.0
+```
+:::
+
+Si sabemos qué variables importan y la forma es lineal, basta una regresión con interacciones:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+m <- lm(Y ~ D * (I(edad - 40) + mujer))
+V <- sandwich::vcovHC(m, "HC1"); co <- coef(m)
+print(round(cbind(coef = co, se = sqrt(diag(V)))[grep("^D", names(co)), ], 3))
+```
+
+```{.default .salida}
+                 coef    se
+D               2.027 0.044
+D:I(edad - 40) -0.048 0.003
+D:mujer         1.450 0.062
+```
+
+## Python
+
+```python
+m = smf.ols("Y ~ D * (edad + mujer)", d).fit(cov_type="HC1")
+print(pd.DataFrame({"coef": m.params, "se": m.bse}).filter(regex="^D", axis=0).round(3))
+```
+
+```{.default .salida}
+          coef     se
+D        2.039  0.044
+D:edad  -0.052  0.003
+D:mujer  1.401  0.063
+```
+:::
+
+Los coeficientes recuperan el diseño: efecto de 2 para un hombre de 40 años, 1.5 más si es mujer y 0.05 menos por cada año. El problema es que en la práctica **no** sabemos qué variables importan ni con qué forma.
+
+## La trampa de los subgrupos
+
+La salida tentadora es probar muchos subgrupos y reportar los significativos. Con 20 pruebas independientes al 5% y *cero* heterogeneidad, la probabilidad de encontrar al menos una es
+
+$$
+1 - 0.95^{20} \approx 64\% .
+$$
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(41)
+una <- function(n = 1000, G = 20) {                # efecto CERO en todos los grupos
+  D <- rbinom(n, 1, 0.5); Y <- rnorm(n)
+  Z <- matrix(rbinom(n * G, 1, 0.5), n)            # 20 características binarias
+  p <- apply(Z, 2, function(z) summary(lm(Y ~ D * z))$coefficients["D:z", 4])
+  c(sin_ajuste = any(p < 0.05), bonferroni = any(p.adjust(p, "bonferroni") < 0.05),
+    holm = any(p.adjust(p, "holm") < 0.05))
+}
+cat("Probabilidad de 'descubrir' heterogeneidad que no existe:\n")
+print(round(rowMeans(replicate(500, una())), 3))
+```
+
+```{.default .salida}
+Probabilidad de 'descubrir' heterogeneidad que no existe:
+sin_ajuste bonferroni       holm
+     0.626      0.034      0.034
+```
+
+## Python
+
+```python
+from statsmodels.stats.multitest import multipletests
+rng = np.random.default_rng(41)
+
+def una(n=1000, G=20):                             # efecto CERO en todos los grupos
+    D, Y = rng.binomial(1, 0.5, n), rng.normal(size=n)
+    p = []
+    for _ in range(G):                             # 20 características binarias
+        z = rng.binomial(1, 0.5, n)
+        p.append(smf.ols("Y ~ D * z", dict(Y=Y, D=D, z=z)).fit().pvalues["D:z"])
+    return [min(p) < 0.05] + [multipletests(p, method=m)[0].any() for m in ("bonferroni", "holm")]
+
+print("Probabilidad de 'descubrir' heterogeneidad que no existe:")
+print(pd.Series(np.mean([una() for _ in range(300)], axis=0), index=["sin_ajuste", "bonferroni", "holm"]).round(3).to_string())
+```
+
+```{.default .salida}
+Probabilidad de 'descubrir' heterogeneidad que no existe:
+sin_ajuste    0.640
+bonferroni    0.043
+holm          0.043
+```
+:::
+
+Hay tres defensas, de menos a más flexible:
+
+1. **Plan de preanálisis:** fija los pocos subgrupos antes de ver los datos.
+2. **Ajuste por pruebas múltiples:** Bonferroni divide el nivel por el número de pruebas. Holm controla lo mismo y siempre rechaza al menos tanto. Romano–Wolf [-@romanowolf2005] usa bootstrap para aprovechar la correlación entre pruebas y suele ganar potencia.
+3. **Dividir la muestra:** busca grupos con una parte de los datos y estima con la otra. Es la idea detrás de los árboles honestos (3.3) y de la validación (3.4).
+
+## Heterogeneidad con puntajes AIPW
+
+En datos observacionales no basta con comparar tratados y controles dentro del grupo: siguen siendo distintos. La solución ya la programaste en 2.2. El puntaje AIPW
+
+$$
+\Gamma_i = \hat\mu_1(X_i) - \hat\mu_0(X_i)
++ \frac{D_i (Y_i - \hat\mu_1(X_i))}{\hat e(X_i)}
+- \frac{(1-D_i)(Y_i - \hat\mu_0(X_i))}{1-\hat e(X_i)}
+$$ {#eq-puntaje}
+
+cumple $E[\Gamma_i\mid X_i = x] = \tau(x)$ cuando las funciones auxiliares son las correctas. Es una versión **ruidosa pero insesgada** del CATE para cada persona. Por eso puedes usarlo como variable dependiente:
+
+- **Promedio en toda la muestra** → ATE.
+- **Promedio en un grupo** → GATE.
+- **Regresión de $\Gamma$ sobre $X$** → la mejor aproximación lineal del CATE [@semenova2021].
+
+Además, los errores estándar habituales de esas regresiones son válidos, porque el puntaje es ortogonal y usa cross-fitting.
+
+### Aplicación: 401(k) por nivel de ingreso
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(ranger)
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+k <- read.csv(paste0(url, "pension401k.csv"))
+Y <- k$net_tfa; D <- k$e401
+X <- k[, c("age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown")]
+bosque <- function(X, y, Xn) predict(ranger(x = X, y = y, num.trees = 500, min.node.size = 50), Xn)$predictions
+aipw <- function(Y, D, X, K = 5) {                 # la misma receta del tema 2.2
+  f <- sample(rep(1:K, length.out = length(Y))); m1 <- m0 <- e <- numeric(length(Y))
+  for (j in 1:K) { te <- f == j; tr <- !te
+    m1[te] <- bosque(X[tr & D == 1, ], Y[tr & D == 1], X[te, ])
+    m0[te] <- bosque(X[tr & D == 0, ], Y[tr & D == 0], X[te, ])
+    e[te]  <- bosque(X[tr, ], D[tr], X[te, ]) }
+  e <- pmin(pmax(e, 0.01), 0.99)
+  m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)
+}
+set.seed(42); G <- aipw(Y, D, X)
+cat("ATE:", round(mean(G)), " error estándar:", round(sd(G) / sqrt(length(G))), "\n")
+```
+
+```{.default .salida}
+ATE: 8236  error estándar: 1168
+```
+
+## Python
+
+```python
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+k = pd.read_csv(url + "pension401k.csv")
+cols = ["age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown"]
+Y, D, X = k.net_tfa.to_numpy(float), k.e401.to_numpy(float), k[cols].to_numpy(float)
+bosque = lambda X, y: RandomForestRegressor(300, min_samples_leaf=25, max_features=1/3, n_jobs=-1, random_state=1).fit(X, y)
+
+def aipw(Y, D, X, K=5, semilla=42):                # la misma receta del tema 2.2
+    m1, m0, e = np.zeros((3, len(Y)))
+    for tr, te in KFold(K, shuffle=True, random_state=semilla).split(X):
+        t1, t0 = tr[D[tr] == 1], tr[D[tr] == 0]
+        m1[te], m0[te] = bosque(X[t1], Y[t1]).predict(X[te]), bosque(X[t0], Y[t0]).predict(X[te])
+        e[te] = bosque(X[tr], D[tr]).predict(X[te])
+    e = np.clip(e, 0.01, 0.99)
+    return m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)
+
+G = aipw(Y, D, X)
+print("ATE:", round(G.mean()), " error estándar:", round(G.std(ddof=1) / np.sqrt(len(G))))
+```
+
+```{.default .salida}
+ATE: 7943  error estándar: 1173
+```
+:::
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+quintil <- cut(k$inc, quantile(k$inc, 0:5 / 5), labels = paste0("Q", 1:5), include.lowest = TRUE)
+gate <- t(sapply(split(G, quintil), function(g) c(GATE = mean(g), se = sd(g) / sqrt(length(g)))))
+z <- qnorm(1 - 0.05 / (2 * 5))                     # Bonferroni para 5 intervalos
+print(round(cbind(gate, ic_inf = gate[, 1] - z * gate[, 2], ic_sup = gate[, 1] + z * gate[, 2])))
+```
+
+```{.default .salida}
+    GATE   se ic_inf ic_sup
+Q1  4027  886   1745   6310
+Q2  1077 1679  -3249   5402
+Q3  5007 1326   1590   8423
+Q4 10501 2183   4879  16123
+Q5 20568 4888   7979  33158
+```
+
+## Python
+
+```python
+from scipy.stats import norm
+quintil = pd.qcut(k.inc, 5, labels=[f"Q{i}" for i in range(1, 6)])
+gate = pd.Series(G).groupby(quintil, observed=True).agg(GATE="mean", se="sem")
+z = norm.ppf(1 - 0.05 / (2 * 5))                   # Bonferroni para 5 intervalos
+gate["ic_inf"], gate["ic_sup"] = gate.GATE - z * gate.se, gate.GATE + z * gate.se
+print(gate.round(0).astype(int))
+```
+
+```{.default .salida}
+      GATE    se  ic_inf  ic_sup
+inc
+Q1    4069   836    1915    6222
+Q2    1125  1600   -2997    5247
+Q3    5284  1244    2081    8487
+Q4    9886  2193    4237   15535
+Q5   19351  4970    6549   32152
+```
+:::
+
+El efecto no es distinto de cero en el segundo quintil y llega a unos 20 mil dólares en el quinto. Eso no quiere decir que la elegibilidad "funcione mejor" para los ricos en términos relativos: también tienen más ingreso y más capacidad de ahorro. Como proporción del ingreso promedio de cada grupo la historia cambia: el efecto es de cerca de 35% en el primer quintil y 27% en el quinto. **Elegir la escala (dólares o porcentaje) es parte de la pregunta.**
+
+Mira también el ancho de los intervalos. En el quinto quintil la riqueza es muy dispersa y el intervalo mide unos 25 mil dólares.
+
+### Proyección lineal del CATE
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+Xs <- as.data.frame(scale(X))                      # en desviaciones estándar
+b <- lm(G ~ ., Xs)
+s <- cbind(coef = coef(b), se = sqrt(diag(sandwich::vcovHC(b, "HC1"))))
+print(round(cbind(s, t = s[, 1] / s[, 2]), 1))
+```
+
+```{.default .salida}
+               coef     se    t
+(Intercept)  8236.0 1166.7  7.1
+age          2435.1 1114.9  2.2
+inc          5823.0 5101.0  1.1
+educ         -120.1 1697.6 -0.1
+fsize        -901.4 1166.8 -0.8
+marr          169.4 1774.7  0.1
+twoearn      -991.7 2433.8 -0.4
+db           1237.6 1266.5  1.0
+pira        -1181.8 1493.3 -0.8
+hown         1739.4  954.2  1.8
+```
+
+## Python
+
+```python
+import statsmodels.api as sm
+Xs = pd.DataFrame((X - X.mean(0)) / X.std(0, ddof=1), columns=cols)   # en desviaciones estándar
+b = sm.OLS(G, sm.add_constant(Xs)).fit(cov_type="HC1")
+print(pd.DataFrame({"coef": b.params, "se": b.bse, "t": b.tvalues}).round(1))
+```
+
+```{.default .salida}
+           coef      se    t
+const    7942.8  1172.0  6.8
+age      2208.6  1105.3  2.0
+inc      4601.0  5593.9  0.8
+educ     -484.4  1803.7 -0.3
+fsize    -860.6  1193.5 -0.7
+marr       54.6  1759.3  0.0
+twoearn  -519.4  2619.4 -0.2
+db       1625.3  1295.8  1.3
+pira     -960.9  1512.7 -0.6
+hown     1856.0   987.7  1.9
+```
+:::
+
+Cada coeficiente dice cuánto cambia el efecto cuando esa variable sube una desviación estándar y las demás quedan fijas. Solo la edad supera un $t$ de 2. El ingreso tiene el coeficiente más grande, pero también el más impreciso: su relación con el efecto no es lineal, como viste en los quintiles, y pocos hogares muy ricos pesan mucho.
+
+::: {.callout-note title="Heterogeneidad no es causalidad"}
+Que el efecto sea mayor para quienes tienen más ingreso no significa que *subirle el ingreso* a alguien aumente su efecto. El ingreso es una característica que describe a los grupos, no un segundo tratamiento.
 :::
 
 ## Ejercicios
 
-::: {.pendiente}
-Por escribir.
+**1. Agregar.** Un programa tiene $\tau(x) = 2x$ con $X$ uniforme en $[0,1]$ y propensión $e(x) = 0.1 + 0.8x$. Calcula a mano ATE, ATT y ATU (efecto en los no tratados).
+
+::: {.callout-tip collapse="true" title="Solución"}
+$\text{ATE} = E[2X] = 1$ y $P(D=1) = 0.5$. Entonces
+$$
+\text{ATT} = \frac{\int_0^1 2x(0.1+0.8x)\,dx}{0.5} = \frac{0.1 + 0.5333}{0.5} \approx 1.267,
+\qquad
+\text{ATU} = \frac{1 - 0.5\cdot 1.267}{0.5} \approx 0.733 .
+$$
+Quienes más ganan con el programa son quienes más participan, así que ATT > ATE > ATU.
+:::
+
+**2. ATT y ATU con puntajes (computacional).** Verifica el ejercicio anterior por simulación, con puntajes doblemente robustos para cada parámetro.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(107); n <- 1e5; x <- runif(n); e <- 0.1 + 0.8 * x; D <- rbinom(n, 1, e); tau <- 2 * x
+Y <- 1 + x + D * tau + rnorm(n); m0 <- 1 + x; m1 <- m0 + tau
+ate <- m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)
+att <- (D * (Y - m0) - (1 - D) * e / (1 - e) * (Y - m0)) / mean(D)
+atu <- ((1 - D) * (m1 - Y) + D * (1 - e) / e * (Y - m1)) / mean(1 - D)
+print(round(rbind(estimado = c(ATE = mean(ate), ATT = mean(att), ATU = mean(atu)),
+                  verdadero = c(1, mean(tau[D == 1]), mean(tau[D == 0]))), 3))
+```
+
+```{.default .salida}
+            ATE   ATT   ATU
+estimado  1.004 1.269 0.736
+verdadero 1.000 1.269 0.734
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd
+rng = np.random.default_rng(107); n = 100_000; x = rng.uniform(size=n); e = 0.1 + 0.8 * x; D = rng.binomial(1, e); tau = 2 * x
+Y = 1 + x + D * tau + rng.normal(size=n); m0 = 1 + x; m1 = m0 + tau
+ate = m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)
+att = (D * (Y - m0) - (1 - D) * e / (1 - e) * (Y - m0)) / D.mean()
+atu = ((1 - D) * (m1 - Y) + D * (1 - e) / e * (Y - m1)) / (1 - D).mean()
+print(pd.DataFrame([[ate.mean(), att.mean(), atu.mean()], [1, tau[D == 1].mean(), tau[D == 0].mean()]],
+                   index=["estimado", "verdadero"], columns=["ATE", "ATT", "ATU"]).round(3))
+```
+
+```{.default .salida}
+             ATE    ATT    ATU
+estimado   0.999  1.272  0.728
+verdadero  1.000  1.268  0.733
+```
+:::
+
+Cada parámetro tiene su propio puntaje. Para el ATT solo se necesita $\mu_0$, porque a los tratados ya les vemos $Y(1)$.
+:::
+
+**3. Potencia contra falsos positivos (computacional).** Hay 20 grupos y en 5 el efecto sí difiere. Compara no ajustar, Bonferroni, Holm y Benjamini–Hochberg (BH) según cuántos efectos verdaderos detectan y cuántos falsos reportan.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(108)
+r <- replicate(1000, { z <- rnorm(20) + c(rep(3, 5), rep(0, 15)); p <- 2 * pnorm(-abs(z))   # 5 grupos sí difieren
+  sapply(c(ninguno = "none", bonferroni = "bonferroni", holm = "holm", BH = "BH"), function(m) {
+    s <- p.adjust(p, m) < 0.05; c(detectados = sum(s[1:5]), falsos = sum(s[6:20]), algun_falso = any(s[6:20])) }) })
+print(round(apply(r, 1:2, mean), 2))
+```
+
+```{.default .salida}
+            ninguno bonferroni holm   BH
+detectados     4.24       2.43 2.51 3.27
+falsos         0.75       0.03 0.04 0.16
+algun_falso    0.53       0.03 0.04 0.14
+```
+
+## Python
+
+```python
+from scipy.stats import norm
+from statsmodels.stats.multitest import multipletests
+rng = np.random.default_rng(108); R = {m: [] for m in ("ninguno", "bonferroni", "holm", "fdr_bh")}
+for _ in range(1000):
+    p = 2 * norm.sf(np.abs(rng.normal(size=20) + np.r_[np.full(5, 3), np.zeros(15)]))      # 5 grupos sí difieren
+    for m in R:
+        s = p < 0.05 if m == "ninguno" else multipletests(p, method=m)[0]
+        R[m].append((s[:5].sum(), s[5:].sum(), s[5:].any()))
+print(pd.DataFrame({m: np.mean(v, axis=0) for m, v in R.items()}, index=["detectados", "falsos", "algun_falso"]).round(2))
+```
+
+```{.default .salida}
+             ninguno  bonferroni  holm  fdr_bh
+detectados      4.24        2.46  2.53    3.20
+falsos          0.78        0.03  0.04    0.18
+algun_falso     0.55        0.03  0.04    0.16
+```
+:::
+
+Bonferroni y Holm controlan la probabilidad de *algún* falso positivo, a costa de detectar menos. BH controla la *proporción* de falsos entre lo reportado: detecta más y tolera algunos errores. Bonferroni o Holm van bien para un resultado principal; BH, para explorar.
+:::
+
+**4. Un GATE nuevo (computacional).** Con los puntajes del 401(k), estima el efecto por tamaño del hogar y por estado civil. ¿Cuántas pruebas vas a hacer? Ajusta los intervalos.
+
+::: {.callout-tip collapse="true" title="Pista"}
+Es el código de `gate` cambiando la variable que agrupa. Si haces 5 grupos de tamaño y 2 de estado civil, usa Bonferroni con 7. No hace falta volver a estimar los puntajes.
+:::
+
+**5. Política.** El ATE es positivo y significativo. El CATE estimado es negativo para el 15% de la población. ¿Qué información adicional necesitas antes de excluir a ese 15%?
+
+::: {.callout-tip collapse="true" title="Solución"}
+Al menos tres cosas: (a) si ese 15% se confirma en datos que no se usaron para encontrarlo; (b) su incertidumbre, porque una estimación negativa con un intervalo que incluye valores positivos no es evidencia de daño; (c) qué características lo definen y si es legal y justo usarlas para excluir. El tema 3.4 cubre las dos primeras y el Módulo 5 la decisión.
 :::
 
 ## Para leer más
 
-::: {.pendiente}
-Por escribir.
-:::
+- @semenova2021, inferencia sobre el CATE con puntajes ortogonales.
+- El [capítulo de efectos heterogéneos](https://www.causalmlbook.com/heterogeneous-treatment-effects.html) de @yuksel.
+- El [tutorial de HTE](https://alexanderquispe.github.io/ml_book/hte-i-binary-treatment.html) de @quispe, que usa hipótesis preespecificadas y Romano–Wolf con datos de una encuesta.

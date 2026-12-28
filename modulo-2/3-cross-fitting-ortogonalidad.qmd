@@ -3,51 +3,502 @@ title: "2.3 Cross-fitting y ortogonalidad"
 ---
 
 ::: {.objetivo}
-**Al final de este tema podrás:** por escribir.
+**Al final de este tema podrás:**
+
+- definir la ortogonalidad de Neyman y verificarla para un estimador dado;
+- explicar qué problema resuelve el cross-fitting, y cuál no;
+- escoger el número de pliegues y reportar resultados que no dependan de la semilla.
 :::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 45 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| Las dos fuentes de sesgo | 5 |
+| Ortogonalidad de Neyman | 15 |
+| Cross-fitting | 10 |
+| Decisiones prácticas | 10 |
+| Ejercicios 1 y 2 (el resto, para la casa) | 5 |
+:::
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/2-3.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/2-3.py)
 
 ## Motivación
 
-::: {.pendiente}
-Por escribir.
+La receta de 2.2 tiene dos ingredientes que parecen detalles técnicos y no lo son. Cada uno ataca un problema distinto:
+
+| Problema | De dónde viene | Ingrediente que lo resuelve |
+|:--|:--|:--|
+| Sesgo de **regularización** | ML encoge, así que $\hat g \ne g$ | Puntaje **ortogonal** |
+| Sesgo de **sobreajuste** | El modelo memorizó el ruido de las mismas filas donde predice | **Cross-fitting** |
+
+Si quitas cualquiera de los dos, los intervalos de confianza dejan de ser confiables.
+
+## Ortogonalidad de Neyman
+
+Casi todos los estimadores resuelven una condición de momento
+
+$$
+E\big[\psi(W;\, \theta, \eta)\big] = 0,
+$$ {#eq-momento}
+
+donde $W = (Y, D, X)$ son los datos, $\theta$ el parámetro de interés y $\eta$ las funciones auxiliares. La función $\psi$ se llama **puntaje**.
+
+::: {.callout-note title="Definición"}
+El puntaje $\psi$ es **ortogonal en el sentido de Neyman** si equivocarse un poco en $\eta$ no mueve el momento. En cualquier dirección $h$,
+
+$$
+\frac{\partial}{\partial r}\,E\big[\psi(W;\,\theta_0,\, \eta_0 + r\,h)\big]\Big|_{r=0} = 0 .
+$$ {#eq-neyman}
 :::
 
-## Ortogonalidad
+En palabras: la derivada es cero, así que el error de primer orden desaparece y solo queda el de segundo orden. Si te equivocas en $\delta$, el efecto se mueve en $\delta^2$. Con $\delta = 0.1$, $\delta^2 = 0.01$.
 
-::: {.pendiente}
-Por escribir.
-:::
+![Error en el efecto según el error en las funciones de ML, en el diseño de la simulación de abajo.](../imagenes/ortogonalidad.png){#fig-ortogonalidad width=80%}
 
-## Cross-fitting
+### Verificación para el modelo parcialmente lineal
 
-::: {.pendiente}
-Por escribir.
-:::
+**Puntaje ingenuo:** $\psi = (Y - \theta D - g(X))\,D$. Perturba $g$ en la dirección $h$:
 
-## Ejemplo en código
+$$
+\frac{\partial}{\partial r}E\big[(Y - \theta_0 D - g_0 - r h)D\big] = -E[h(X)\,D] = -E[h(X)\,m_0(X)] \ne 0 .
+$$
+
+No es ortogonal: el error en $g$ pasa directo a $\theta$.
+
+**Puntaje de DML:**
+
+$$
+\psi = \big(Y - \ell(X) - \theta(D - m(X))\big)\big(D - m(X)\big).
+$$
+
+Perturba $\ell$ en la dirección $h_\ell$ y $m$ en la dirección $h_m$. Usando que en la verdad $Y - \ell_0 - \theta_0(D-m_0) = \varepsilon$ y $D - m_0 = V$:
+
+$$
+\frac{\partial}{\partial r}E[\psi]\Big|_{r=0}
+= E\big[(-h_\ell + \theta_0 h_m)\,V\big] - E\big[\varepsilon\, h_m\big] = 0,
+$$
+
+porque $E[V\mid X]=0$, $E[\varepsilon\mid X]=0$ y las $h$ son funciones de $X$. Es ortogonal.
+
+### Verificación con números
+
+Un millón de datos, para que el error muestral no estorbe. Aquí $\theta = 0$, y nos equivocamos *a propósito* en $\delta X$ en cada función:
 
 ::: {.panel-tabset group="lenguaje"}
 ## R
 
 ```r
-# Código en R
+set.seed(20)
+n <- 1e6; theta <- 0
+X <- rnorm(n); m0 <- X; g0 <- X                 # E[D|X] = X,  g(X) = X
+D <- m0 + rnorm(n); Y <- theta * D + g0 + rnorm(n)
+l0 <- theta * m0 + g0                            # E[Y|X]
+delta <- c(0, 0.05, 0.1, 0.2, 0.4)
+est <- t(sapply(delta, function(d) {
+  err <- d * X                                   # nos equivocamos en d*X en cada función
+  no_orto <- sum(D * (Y - (g0 + err))) / sum(D^2)
+  rD <- D - (m0 + err); rY <- Y - (l0 + err)
+  c(no_orto - theta, sum(rD * rY) / sum(rD^2) - theta)
+}))
+print(round(data.frame(delta, sesgo_no_ortogonal = est[, 1], sesgo_ortogonal = est[, 2]), 3), row.names = FALSE)
+```
+
+```{.default .salida}
+ delta sesgo_no_ortogonal sesgo_ortogonal
+  0.00              0.001           0.001
+  0.05             -0.024           0.003
+  0.10             -0.049           0.011
+  0.20             -0.099           0.039
+  0.40             -0.199           0.138
 ```
 
 ## Python
 
 ```python
-# Código en Python
+import numpy as np, pandas as pd
+rng = np.random.default_rng(20)
+n, theta = 1_000_000, 0.0
+X = rng.normal(size=n); m0 = X; g0 = X           # E[D|X] = X,  g(X) = X
+D = m0 + rng.normal(size=n); Y = theta * D + g0 + rng.normal(size=n)
+l0 = theta * m0 + g0                             # E[Y|X]
+filas = []
+for d in [0, 0.05, 0.1, 0.2, 0.4]:
+    err = d * X                                  # nos equivocamos en d*X en cada función
+    no_orto = np.sum(D * (Y - (g0 + err))) / np.sum(D**2)
+    rD, rY = D - (m0 + err), Y - (l0 + err)
+    filas.append((d, no_orto - theta, np.sum(rD * rY) / np.sum(rD**2) - theta))
+print(pd.DataFrame(filas, columns=["delta", "sesgo_no_ortogonal", "sesgo_ortogonal"]).round(3).to_string(index=False))
+```
+
+```{.default .salida}
+ delta  sesgo_no_ortogonal  sesgo_ortogonal
+  0.00              -0.000            0.000
+  0.05              -0.025            0.003
+  0.10              -0.050            0.010
+  0.20              -0.100            0.039
+  0.40              -0.200            0.138
 ```
 :::
 
+El sesgo no ortogonal es $-\delta/2$: crece en línea recta. El ortogonal es $\delta^2/(1+\delta^2)$: con $\delta = 0.05$ apenas se nota.
+
+::: {.callout-tip title="De dónde salen los puntajes ortogonales"}
+No hay que inventarlos en cada caso. Los más usados son residuo contra residuo (PLR), AIPW (ATE) y sus versiones para IV y DiD, que verás en 2.4. Todos tienen la forma *estimador simple + corrección con residuos*.
+:::
+
+## Cross-fitting
+
+### El problema
+
+Un bosque profundo casi memoriza sus datos de entrenamiento. Si predices en esas mismas filas, los residuos $Y_i - \hat\ell(X_i)$ salen artificialmente pequeños y quedan correlacionados con el ruido $\varepsilon_i$.
+
+Con datos separados eso no pasa. *Condicional* en la muestra de entrenamiento, $\hat\ell$ es una función fija y los errores de las filas nuevas son independientes de ella. Términos como
+
+$$
+\frac{1}{\sqrt n}\sum_i V_i\,\big(\ell_0(X_i) - \hat\ell(X_i)\big)
+$$
+
+tienen media cero y varianza $\approx E[V^2(\ell_0-\hat\ell)^2]$, que se va a cero con solo exigir que $\hat\ell$ sea consistente. No hace falta limitar qué tan complejo es el método, y por eso DML acepta casi cualquiera.
+
+### La solución
+
+Dividir la muestra en dos desperdicia la mitad de los datos. El **cross-fitting** rota los papeles para que todas las filas sirvan para las dos cosas:
+
+![Cross-fitting con cinco pliegues.](../imagenes/cross-fitting.png){#fig-cross-fitting}
+
+### ¿Se nota?
+
+Usamos el mismo puntaje ortogonal con y sin división de muestra. Como en la práctica cada función se calibra por separado, aquí el bosque de $Y$ quedó sobreajustado y el de $D$ no:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(ranger); library(parallel)
+simular <- function(n = 500, p = 20) {
+  X <- matrix(rnorm(n * p), n, dimnames = list(NULL, paste0("x", 1:p)))
+  m <- 0.5 * plogis(2 * X[, 1]);  g <- plogis(2 * X[, 1]) + 0.25 * X[, 3]
+  D <- m + rnorm(n); list(Y = 0.5 * D + g + rnorm(n), D = D, X = X)
+}
+# Cada función se calibra aparte: la de Y quedó sobreajustada (hojas chicas) y la de D no
+fY <- function(X, y) ranger(x = as.data.frame(X), y = y, num.trees = 200, mtry = 7, min.node.size = 2)
+fD <- function(X, y) ranger(x = as.data.frame(X), y = y, num.trees = 200, mtry = 7, min.node.size = 60)
+pred <- function(f, X) predict(f, as.data.frame(X))$predictions
+rr <- function(rY, rD) sum(rD * rY) / sum(rD^2)
+
+una <- function(i) {
+  set.seed(i); s <- simular(); n <- length(s$Y)
+  # (a) ortogonal pero SIN dividir la muestra: predice las mismas filas con que entrenó
+  sin <- rr(s$Y - pred(fY(s$X, s$Y), s$X), s$D - pred(fD(s$X, s$D), s$X))
+  # (b) ortogonal CON cross-fitting
+  k <- sample(rep(1:5, length.out = n)); rY <- rD <- numeric(n)
+  for (j in 1:5) { te <- k == j
+    rY[te] <- s$Y[te] - pred(fY(s$X[!te, ], s$Y[!te]), s$X[te, ])
+    rD[te] <- s$D[te] - pred(fD(s$X[!te, ], s$D[!te]), s$X[te, ]) }
+  th <- rr(rY, rD); se <- sqrt(mean((rY - th * rD)^2 * rD^2) / mean(rD^2)^2 / n)
+  c(sin_dividir = sin, cross_fitting = th, se = se)
+}
+r <- do.call(rbind, mclapply(1:300, una, mc.cores = detectCores()))
+print(round(rbind(sesgo = colMeans(r[, 1:2]) - 0.5, desv_est = apply(r[, 1:2], 2, sd)), 3))
+cat("Cobertura con cross-fitting:", mean(abs(r[, 2] - 0.5) < 1.96 * r[, 3]), "\n")
+```
+
+```{.default .salida}
+         sin_dividir cross_fitting
+sesgo         -0.262         0.000
+desv_est       0.021         0.044
+Cobertura con cross-fitting: 0.97
+```
+
+## Python
+
+```python
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold
+from joblib import Parallel, delayed
+from scipy.special import expit
+
+def simular(rng, n=500, p=20):
+    X = rng.normal(size=(n, p))
+    m = 0.5 * expit(2 * X[:, 0]);  g = expit(2 * X[:, 0]) + 0.25 * X[:, 2]
+    D = m + rng.normal(size=n);  return 0.5 * D + g + rng.normal(size=n), D, X
+
+def bosque_hoja(hoja): return lambda X, y: RandomForestRegressor(
+    100, min_samples_leaf=hoja, max_features=1/3, random_state=0).fit(X, y)
+# Cada función se calibra aparte: la de Y quedó sobreajustada (hojas chicas) y la de D no
+fY, fD = bosque_hoja(1), bosque_hoja(30)
+rr = lambda rY, rD: np.sum(rD * rY) / np.sum(rD**2)
+
+def una(i):
+    Y, D, X = simular(np.random.default_rng(i)); n = len(Y)
+    # (a) ortogonal pero SIN dividir la muestra: predice las mismas filas con que entrenó
+    sin = rr(Y - fY(X, Y).predict(X), D - fD(X, D).predict(X))
+    # (b) ortogonal CON cross-fitting
+    rY, rD = np.zeros(n), np.zeros(n)
+    for tr, te in KFold(5, shuffle=True, random_state=i).split(X):
+        rY[te] = Y[te] - fY(X[tr], Y[tr]).predict(X[te])
+        rD[te] = D[te] - fD(X[tr], D[tr]).predict(X[te])
+    th = rr(rY, rD); se = np.sqrt(np.mean((rY - th * rD)**2 * rD**2) / np.mean(rD**2)**2 / n)
+    return sin, th, se
+
+r = np.array(Parallel(n_jobs=-1)(delayed(una)(i) for i in range(200)))
+print(pd.DataFrame({"sin_dividir": [r[:, 0].mean() - 0.5, r[:, 0].std()],
+                    "cross_fitting": [r[:, 1].mean() - 0.5, r[:, 1].std()]}, index=["sesgo", "desv_est"]).round(3))
+print("Cobertura con cross-fitting:", round(np.mean(np.abs(r[:, 1] - 0.5) < 1.96 * r[:, 2]), 3))
+```
+
+```{.default .salida}
+          sin_dividir  cross_fitting
+sesgo          -0.298          0.003
+desv_est        0.018          0.045
+Cobertura con cross-fitting: 0.955
+```
+:::
+
+Sin dividir la muestra, el bosque de $Y$ se tragó parte del efecto de $D$. Los residuos quedan demasiado pequeños y el efecto estimado, que debería ser 0.5, sale cerca de 0.2. Con cross-fitting el sesgo desaparece y la cobertura es de alrededor de 95%. Fíjate además en que sin dividir la dispersión es *menor*: el estimador es muy preciso alrededor del número equivocado.
+
+El tamaño del daño depende del método. Si las dos funciones se sobreajustan de forma idéntica, los errores se compensan en parte y el problema puede pasar inadvertido. No conviene depender de esa suerte.
+
+::: {.callout-warning title="Validación cruzada no es cross-fitting"}
+La **validación cruzada** escoge hiperparámetros. El **cross-fitting** produce las predicciones que entran al puntaje. Se pueden combinar: dentro de cada pliegue de entrenamiento, usa validación cruzada para calibrar el modelo.
+:::
+
+## Decisiones prácticas
+
+### ¿Cuántos pliegues?
+
+Con más pliegues, cada modelo entrena con más datos, pero se demora más. En el ejemplo del 401(k):
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+k401 <- read.csv(paste0(url, "pension401k.csv"))
+Y <- k401$net_tfa; D <- k401$e401
+X <- k401[, c("age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown")]
+bosque <- function(X, y, Xn) predict(ranger(x = X, y = y, num.trees = 200, min.node.size = 50), Xn)$predictions
+dml <- function(K) {
+  k <- sample(rep(1:K, length.out = length(Y))); l <- m <- numeric(length(Y))
+  for (j in 1:K) { te <- k == j
+    l[te] <- bosque(X[!te, ], Y[!te], X[te, ]); m[te] <- bosque(X[!te, ], D[!te], X[te, ]) }
+  rY <- Y - l; rD <- D - m; th <- rr(rY, rD)
+  c(efecto = th, error_est = sqrt(mean((rY - th * rD)^2 * rD^2) / mean(rD^2)^2 / length(Y)))
+}
+set.seed(21)
+print(round(t(sapply(c(K2 = 2, K5 = 5, K10 = 10), dml))))
+```
+
+```{.default .salida}
+    efecto error_est
+K2    9026      1323
+K5    9016      1312
+K10   9006      1329
+```
+
+## Python
+
+```python
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+k = pd.read_csv(url + "pension401k.csv")
+Y, D = k.net_tfa.to_numpy(float), k.e401.to_numpy(float)
+X = k[["age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown"]].to_numpy(float)
+bosque = lambda X, y: RandomForestRegressor(150, min_samples_leaf=25, max_features=1/3, n_jobs=-1, random_state=0).fit(X, y)
+
+def dml(K, semilla):
+    rY, rD = np.zeros(len(Y)), np.zeros(len(Y))
+    for tr, te in KFold(K, shuffle=True, random_state=semilla).split(X):
+        rY[te] = Y[te] - bosque(X[tr], Y[tr]).predict(X[te])
+        rD[te] = D[te] - bosque(X[tr], D[tr]).predict(X[te])
+    th = rr(rY, rD)
+    return th, np.sqrt(np.mean((rY - th * rD)**2 * rD**2) / np.mean(rD**2)**2 / len(Y))
+
+print(pd.DataFrame([dml(K, 21) for K in (2, 5, 10)], index=["K2", "K5", "K10"],
+                   columns=["efecto", "error_est"]).round(0).astype(int))
+```
+
+```{.default .salida}
+     efecto  error_est
+K2     8732       1355
+K5     8751       1347
+K10    8779       1341
+```
+:::
+
+Casi no cambia, porque hay casi diez mil observaciones. Con muestras pequeñas usa $K = 10$; con muestras grandes, $K = 5$ es suficiente.
+
+::: {.callout-note title="Cuidado con los datos agrupados"}
+Si hay varias filas por persona, hogar o municipio, asigna **el grupo completo** al mismo pliegue. De lo contrario, el modelo ve en entrenamiento a los "hermanos" de las filas donde predice y el cross-fitting deja de proteger.
+:::
+
+### ¿Y si cambia la semilla?
+
+La partición es aleatoria, así que el resultado cambia un poco cada vez. La recomendación es repetir con $S$ particiones y reportar la **mediana**, con un error estándar que incluye esa variación [@chernozhukov2018]:
+
+$$
+\tilde\theta = \operatorname{mediana}_s\{\hat\theta_s\},
+\qquad
+\tilde\sigma^2 = \operatorname{mediana}_s\big\{\hat\sigma_s^2 + (\hat\theta_s - \tilde\theta)^2\big\}.
+$$ {#eq-mediana}
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(22)
+S <- t(replicate(20, dml(5)))                    # 20 particiones distintas
+cat("Efecto en cada partición: de", round(min(S[, 1])), "a", round(max(S[, 1])), "\n")
+med <- median(S[, 1])
+se_med <- sqrt(median(S[, 2]^2 + (S[, 1] - med)^2))   # suma la variación entre particiones
+cat("Mediana:", round(med), "  error estándar:", round(se_med), "\n")
+```
+
+```{.default .salida}
+Efecto en cada partición: de 8587 a 9452
+Mediana: 9078   error estándar: 1344
+```
+
+## Python
+
+```python
+S = np.array([dml(5, s) for s in range(20)])     # 20 particiones distintas
+print("Efecto en cada partición: de", round(S[:, 0].min()), "a", round(S[:, 0].max()))
+med = np.median(S[:, 0])
+se_med = np.sqrt(np.median(S[:, 1]**2 + (S[:, 0] - med)**2))   # suma la variación entre particiones
+print("Mediana:", round(med), "  error estándar:", round(se_med))
+```
+
+```{.default .salida}
+Efecto en cada partición: de 8676 a 8977
+Mediana: 8796   error estándar: 1356
+```
+:::
+
+Con 20 particiones el efecto se mueve entre unos cientos y casi mil dólares, poco frente a un error estándar de 1 350. Si en tu aplicación se mueve *más* que el error estándar, la muestra es pequeña para el aprendiz que elegiste. Lo que nunca se debe hacer es probar semillas y reportar la que salió mejor.
+
+### DML1 y DML2
+
+Hay dos formas de juntar los pliegues. **DML1** calcula un $\hat\theta_k$ por pliegue y los promedia. **DML2** junta todos los residuos y resuelve una sola vez; es la que usamos. Son equivalentes en muestras grandes. En muestras pequeñas se prefiere DML2, porque no depende de denominadores inestables dentro de cada pliegue.
+
+## Lista de chequeo
+
+1. ¿El puntaje es ortogonal? PLR, AIPW, IV y DiD-DR lo son.
+2. ¿Las predicciones salen de modelos que no vieron esa fila?
+3. ¿Probaste al menos dos aprendices y miraste su error fuera de muestra?
+4. ¿Hay traslape?
+5. ¿El resultado es estable a la semilla?
+6. ¿Los grupos quedaron completos dentro de un pliegue?
+
 ## Ejercicios
 
-::: {.pendiente}
-Por escribir.
+**1. Los errores se multiplican (computacional).** En la simulación de `perturbar`, equivócate solo en $\ell$, solo en $m$ y en las dos, con $\delta = 0.4$. Antes de correrla, predice qué verás con la @eq-producto.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(104); n <- 1e6; X <- rnorm(n); D <- X + rnorm(n); Y <- 0 * D + X + rnorm(n)   # theta = 0
+est <- function(dl, dm) { rD <- D - (1 + dm) * X; rY <- Y - (1 + dl) * X; sum(rD * rY) / sum(rD^2) }
+print(round(c(solo_l_mal = est(0.4, 0), solo_m_mal = est(0, 0.4), ambas_mal = est(0.4, 0.4)), 3))
+```
+
+```{.default .salida}
+solo_l_mal solo_m_mal  ambas_mal
+     0.001      0.001      0.140
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd
+rng = np.random.default_rng(104); n = 1_000_000
+X = rng.normal(size=n); D = X + rng.normal(size=n); Y = 0 * D + X + rng.normal(size=n)      # theta = 0
+def est(dl, dm):
+    rD, rY = D - (1 + dm) * X, Y - (1 + dl) * X; return rD @ rY / (rD @ rD)
+print(pd.Series(dict(solo_l_mal=est(0.4, 0), solo_m_mal=est(0, 0.4), ambas_mal=est(0.4, 0.4))).round(3).to_string())
+```
+
+```{.default .salida}
+solo_l_mal    0.001
+solo_m_mal    0.000
+ambas_mal     0.138
+```
+:::
+
+Si solo falla una de las dos y $\theta = 0$, el sesgo es cero: el producto tiene un factor nulo. Aparece cuando fallan ambas *en la misma dirección*. Con $\theta \neq 0$, equivocarse solo en $m$ sí genera sesgo, de orden $\delta^2$, por el término $\lVert\hat m - m\rVert^2$.
+:::
+
+**2. AIPW también es ortogonal (computacional).** Simula un tratamiento binario con ATE igual a 1. Perturba las funciones $\mu_1$, $\mu_0$ y $e$ en una magnitud $\delta$ y compara el sesgo de promediar $\hat\mu_1 - \hat\mu_0$ con el de AIPW.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(105); n <- 1e6; X <- rnorm(n); e <- plogis(X / 2); D <- rbinom(n, 1, e); Y <- 1 * D + X + rnorm(n)
+ate <- function(d) { m1 <- 1 + X + d * X + d * X^2 / 2; m0 <- X - d * X - d * X^2 / 2; eh <- plogis((0.5 + d) * X)
+  c(d = d, regresion = mean(m1 - m0) - 1, aipw = mean(m1 - m0 + D * (Y - m1) / eh - (1 - D) * (Y - m0) / (1 - eh)) - 1) }
+print(round(t(sapply(c(0, 0.05, 0.1, 0.2, 0.4), ate)), 3))
+```
+
+```{.default .salida}
+        d regresion   aipw
+[1,] 0.00      0.00  0.001
+[2,] 0.05      0.05  0.000
+[3,] 0.10      0.10 -0.003
+[4,] 0.20      0.20 -0.020
+[5,] 0.40      0.40 -0.114
+```
+
+## Python
+
+```python
+from scipy.special import expit
+rng = np.random.default_rng(105); X = rng.normal(size=n); D = rng.binomial(1, expit(X / 2)); Y = 1 * D + X + rng.normal(size=n)
+def ate(d):
+    m1, m0, e = 1 + X + d * X + d * X**2 / 2, X - d * X - d * X**2 / 2, expit((0.5 + d) * X)
+    return d, np.mean(m1 - m0) - 1, np.mean(m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)) - 1
+print(pd.DataFrame([ate(d) for d in (0, 0.05, 0.1, 0.2, 0.4)], columns=["d", "regresion", "aipw"]).round(3).to_string(index=False))
+```
+
+```{.default .salida}
+   d  regresion   aipw
+0.00       0.00  0.001
+0.05       0.05  0.000
+0.10       0.10 -0.003
+0.20       0.20 -0.019
+0.40       0.40 -0.113
+```
+:::
+
+El estimador por regresión hereda el error completo ($\delta$). El de AIPW lo hereda al cuadrado.
+:::
+
+**3. Derivación.** Muestra que el puntaje AIPW de la @eq-aipw es ortogonal respecto a $\mu_1$.
+
+::: {.callout-tip collapse="true" title="Solución"}
+Perturba $\mu_1$ en la dirección $h(X)$. Solo dos términos dependen de $\mu_1$, y la derivada es
+$$
+E\Big[h(X) - \frac{D}{e(X)}h(X)\Big] = E\Big[h(X)\Big(1 - \frac{E[D\mid X]}{e(X)}\Big)\Big] = 0 .
+$$
+La corrección con residuos cancela exactamente el error de la predicción.
+:::
+
+**4. ¿Qué está mal?** Un estudiante calibra su bosque con validación cruzada en toda la muestra, lo reentrena con toda la muestra, predice en toda la muestra y aplica residuo contra residuo. Dice que "ya usó cross-validation, así que no hay sobreajuste". ¿Tiene razón?
+
+::: {.callout-tip collapse="true" title="Solución"}
+No. La validación cruzada escogió los hiperparámetros, pero las predicciones finales salen de un modelo que sí vio esas filas. Le falta el cross-fitting: predecir cada fila con un modelo entrenado sin ella.
+:::
+
+**5. Datos agrupados (computacional).** Duplica cada fila del 401(k) (dos copias por persona) y corre DML con pliegues al azar y con pliegues por persona. Compara los residuos y los errores estándar.
+
+::: {.callout-tip collapse="true" title="Pista"}
+Con pliegues al azar, la copia de casi todas las personas está en entrenamiento y el bosque la reconoce: los residuos se encogen. En R, asigna el pliegue con `f[id]`; en Python, usa `GroupKFold`. Recuerda además agrupar los errores estándar por persona.
 :::
 
 ## Para leer más
 
-::: {.pendiente}
-Por escribir.
-:::
+- @chernozhukov2018, secciones 1 y 2 para la intuición y 3 para la teoría.
+- @chernozhukovlibro, capítulo sobre inferencia ortogonal.
+- @angrist2022, una mirada crítica a cuándo DML mejora de verdad los resultados en economía aplicada.

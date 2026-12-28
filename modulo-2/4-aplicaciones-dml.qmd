@@ -3,57 +3,674 @@ title: "2.4 Aplicaciones de DML"
 ---
 
 ::: {.objetivo}
-**Al final de este tema podrás:** por escribir.
+**Al final de este tema podrás:**
+
+- estimar un efecto con variables instrumentales cuando los controles entran de forma flexible, y diagnosticar instrumentos débiles;
+- combinar diferencias en diferencias con ML cuando las tendencias paralelas solo valen condicional en $X$;
+- usar ML en una regresión discontinua para ganar precisión, sin cambiar la identificación.
 :::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 80 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| Panorama | 5 |
+| Variables instrumentales | 25 |
+| Diferencias en diferencias | 25 |
+| Regresión discontinua | 15 |
+| Ejercicios | 10 |
+:::
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/2-4.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/2-4.py)
 
 ## Motivación
 
-::: {.pendiente}
-Por escribir.
-:::
+En 2.2 supusimos que, dado $X$, el tratamiento era como aleatorio. En economía ese supuesto suele ser difícil de defender y usamos otros diseños: instrumentos, DiD, regresión discontinua. **ML no reemplaza el diseño.** Lo que hace es manejar los controles de forma flexible *dentro* de él.
 
-## Variables Instrumentales
+![La misma receta, tres diseños.](../imagenes/mapa-aplicaciones.png){#fig-mapa}
 
-::: {.pendiente}
-Por escribir.
-:::
-
-## Diferencias en Diferencias
-
-::: {.pendiente}
-Por escribir.
-:::
-
-## Regresión Discontinua
-
-::: {.pendiente}
-Por escribir.
-:::
-
-## Ejemplo en código
+Las funciones que usaremos en todo el tema:
 
 ::: {.panel-tabset group="lenguaje"}
 ## R
 
 ```r
-# Código en R
+library(ranger)
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+bosque <- function(X, y, Xn, hoja = 25, w = NULL)
+  predict(ranger(x = as.data.frame(X), y = y, num.trees = 500, min.node.size = 2 * hoja,
+                 case.weights = w), as.data.frame(Xn))$predictions
+# Predicciones con cross-fitting; `filas` limita con qué observaciones se entrena
+cruzar <- function(y, X, pliegue, filas = rep(TRUE, length(y)), aprendiz = bosque) {
+  p <- numeric(length(y))
+  for (k in unique(pliegue)) { te <- pliegue == k; tr <- !te & filas
+    p[te] <- aprendiz(X[tr, , drop = FALSE], y[tr], X[te, , drop = FALSE]) }
+  p
+}
+pliegues <- function(n, K = 5) sample(rep(1:K, length.out = n))
+resumen <- function(est, se) round(c(efecto = est, error_est = se, ic_inf = est - 1.96 * se, ic_sup = est + 1.96 * se), 3)
 ```
 
 ## Python
 
 ```python
-# Código en Python
+import numpy as np, pandas as pd
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+
+def bosque(hoja=25, jobs=-1, arboles=300):
+    return RandomForestRegressor(arboles, min_samples_leaf=hoja, max_features=1/3, n_jobs=jobs, random_state=1)
+
+# Predicciones con cross-fitting; `filas` limita con qué observaciones se entrena
+def cruzar(y, X, semilla=0, K=5, filas=None, modelo=None):
+    filas = np.ones(len(y), bool) if filas is None else filas
+    p = np.zeros(len(y)); modelo = bosque() if modelo is None else modelo
+    for tr, te in KFold(K, shuffle=True, random_state=semilla).split(X):
+        tr = tr[filas[tr]]; p[te] = modelo.fit(X[tr], y[tr]).predict(X[te])
+    return p
+
+def resumen(est, se, d=3):
+    return pd.Series(dict(efecto=est, error_est=se, ic_inf=est - 1.96*se, ic_sup=est + 1.96*se)).round(d).to_string()
 ```
 :::
 
+## Variables Instrumentales
+
+### Modelo parcialmente lineal con instrumento
+
+Ahora $D$ es endógeno, pero hay un instrumento $Z$ válido **dado $X$**:
+
+$$
+Y = \theta D + g(X) + \varepsilon, \qquad E[\varepsilon \mid Z, X] = 0 .
+$$ {#eq-pliv}
+
+Residualizamos las tres variables con ML y cross-fitting, y hacemos IV con los residuos:
+
+$$
+\theta = \frac{E[\tilde Z\,\tilde Y]}{E[\tilde Z\,\tilde D]},
+\qquad \tilde V = V - E[V\mid X] \text{ para } V \in \{Y, D, Z\}.
+$$ {#eq-iv-residuos}
+
+### Aplicación: instituciones y desarrollo
+
+Acemoglu, Johnson y Robinson [-@ajr2001] estudian el efecto de las instituciones ($D$, protección contra la expropiación) sobre el PIB per cápita ($Y$, en logaritmo). El instrumento $Z$ es la mortalidad de los colonos europeos: donde morían más, se instalaron instituciones extractivas. La geografía puede afectar todo, así que controlamos por latitud y continente de forma flexible.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+a <- read.csv(paste0(url, "ajr.csv"))
+Y <- a$GDP; D <- a$Exprop; Z <- a$logMort
+X <- as.matrix(a[, c("Latitude", "Latitude2", "Africa", "Asia", "Namer", "Samer")])
+set.seed(30); f <- pliegues(nrow(a), 10)
+hoja3 <- function(X, y, Xn) bosque(X, y, Xn, hoja = 3)
+rY <- Y - cruzar(Y, X, f, aprendiz = hoja3)
+rD <- D - cruzar(D, X, f, aprendiz = hoja3)
+rZ <- Z - cruzar(Z, X, f, aprendiz = hoja3)
+
+theta <- sum(rZ * rY) / sum(rZ * rD)
+se <- sqrt(mean((rY - theta * rD)^2 * rZ^2) / mean(rZ * rD)^2 / length(Y))
+print(resumen(theta, se))
+pe <- lm(rD ~ rZ - 1)                              # primera etapa
+se1 <- sqrt(sum(resid(pe)^2 * rZ^2)) / sum(rZ^2)
+cat("F robusto de la primera etapa:", round((coef(pe) / se1)^2, 1), "\n")
+```
+
+```{.default .salida}
+   efecto error_est    ic_inf    ic_sup
+    0.779     0.348     0.098     1.461
+F robusto de la primera etapa: 3.1
+```
+
+## Python
+
+```python
+a = pd.read_csv(url + "ajr.csv")
+X = a[["Latitude", "Latitude2", "Africa", "Asia", "Namer", "Samer"]].to_numpy(float)
+rY, rD, rZ = [v - cruzar(v, X, semilla=30, K=10, modelo=bosque(3))
+              for v in (a.GDP.to_numpy(), a.Exprop.to_numpy(), a.logMort.to_numpy())]
+
+theta = np.sum(rZ * rY) / np.sum(rZ * rD)
+se = np.sqrt(np.mean((rY - theta * rD)**2 * rZ**2) / np.mean(rZ * rD)**2 / len(rY))
+print(resumen(theta, se))
+pi = np.sum(rZ * rD) / np.sum(rZ**2)               # primera etapa
+se1 = np.sqrt(np.sum((rD - pi * rZ)**2 * rZ**2)) / np.sum(rZ**2)
+print("F robusto de la primera etapa:", round((pi / se1)**2, 1))
+```
+
+```{.default .salida}
+efecto       0.745
+error_est    0.278
+ic_inf       0.200
+ic_sup       1.291
+F robusto de la primera etapa: 3.2
+```
+:::
+
+El efecto estimado está entre 0.75 y 0.78 y parece significativo. Pero mira el F de la primera etapa: cerca de **3**, muy por debajo de la regla práctica de 10. Al controlar por geografía de forma flexible, con solo 64 países, queda poca variación en la mortalidad para mover las instituciones. Ese error estándar no es confiable.
+
+### Cuando el instrumento es débil
+
+Con una primera etapa débil, la distribución de $\hat\theta$ no es normal y el intervalo usual engaña. La solución es no dividir por la primera etapa. El test de **Anderson–Rubin** parte de esta observación: si $\theta_0$ es el valor verdadero, $\tilde Y - \theta_0\tilde D$ no debe estar correlacionado con $\tilde Z$. Probamos cada valor y nos quedamos con los que no se rechazan:
+
+$$
+AR(\theta_0) = \frac{n\,\bar u(\theta_0)^2}{\widehat{\operatorname{Var}}(u(\theta_0))} \xrightarrow{d} \chi^2_1,
+\qquad u_i(\theta_0) = (\tilde Y_i - \theta_0\tilde D_i)\tilde Z_i .
+$$ {#eq-ar}
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+# Anderson-Rubin: si theta es el verdadero, rY - theta*rD no debe depender de rZ
+ar <- function(t) { u <- (rY - t * rD) * rZ; length(u) * mean(u)^2 / var(u) }
+malla <- seq(-20, 20, by = 0.01)
+acepta <- sapply(malla, ar) < qchisq(0.95, 1)
+cat("Porcentaje de la malla [-20, 20] que NO se rechaza:", round(100 * mean(acepta)), "%\n")
+cat("Valores rechazados:", if (all(acepta)) "ninguno" else paste("de", round(min(malla[!acepta]), 2), "a", round(max(malla[!acepta]), 2)), "\n")
+```
+
+```{.default .salida}
+Porcentaje de la malla [-20, 20] que NO se rechaza: 97 %
+Valores rechazados: de -1.18 a 0.06
+```
+
+## Python
+
+```python
+from scipy.stats import chi2
+# Anderson-Rubin: si theta es el verdadero, rY - theta*rD no debe depender de rZ
+def ar(t):
+    u = (rY - t * rD) * rZ; return len(u) * u.mean()**2 / u.var(ddof=1)
+malla = np.arange(-20, 20.005, 0.01)
+acepta = np.array([ar(t) for t in malla]) < chi2.ppf(0.95, 1)
+rech = malla[~acepta]
+print("Porcentaje de la malla [-20, 20] que NO se rechaza:", round(100 * acepta.mean()), "%")
+print("Valores rechazados:", "ninguno" if acepta.all() else f"de {rech.min():.2f} a {rech.max():.2f}")
+```
+
+```{.default .salida}
+Porcentaje de la malla [-20, 20] que NO se rechaza: 94 %
+Valores rechazados: de -2.11 a 0.21
+```
+:::
+
+El resultado cambia por completo. AR rechaza el cero y los efectos negativos moderados, pero **no puede poner una cota superior**: cualquier efecto positivo mayor que 0.06 (R) o 0.21 (Python) es compatible con los datos, y también los negativos muy grandes. La región no es un intervalo, sino todo menos un tramo. Eso pasa siempre que la primera etapa no es significativa.
+
+La lectura honesta es: *los datos descartan un efecto nulo al 95%, pero dicen muy poco sobre su tamaño*. ML no creó este problema. Lo hizo visible al no imponer que la geografía entra en línea recta.
+
+### Tratamiento e instrumento binarios: el LATE
+
+En el 401(k), ser elegible (`e401`) no obliga a participar (`p401`). La elegibilidad sirve de instrumento para la participación. Con efectos heterogéneos y monotonicidad, el cociente identifica el efecto en los **cumplidores** [@imbens1994]:
+
+$$
+\text{LATE} = \frac{E[\Gamma^{Y}]}{E[\Gamma^{D}]}
+= \frac{\text{efecto de } Z \text{ sobre } Y}{\text{efecto de } Z \text{ sobre } D},
+$$ {#eq-late}
+
+donde $\Gamma^{Y}$ y $\Gamma^{D}$ son puntajes AIPW como los de 2.2, con $Z$ en el papel de tratamiento.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+k <- read.csv(paste0(url, "pension401k.csv"))
+Y <- k$net_tfa; D <- k$p401; Z <- k$e401           # participar, instrumentado con ser elegible
+X <- as.matrix(k[, c("age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown")])
+set.seed(31); f <- pliegues(length(Y))
+e <- pmin(pmax(cruzar(Z, X, f), 0.01), 0.99)
+aipw <- function(V) {                               # efecto de Z sobre V, doblemente robusto
+  m1 <- cruzar(V, X, f, Z == 1); m0 <- cruzar(V, X, f, Z == 0)
+  m1 - m0 + Z * (V - m1) / e - (1 - Z) * (V - m0) / (1 - e)
+}
+gY <- aipw(Y); gD <- aipw(D)
+late <- mean(gY) / mean(gD)
+se <- sd(gY - late * gD) / mean(gD) / sqrt(length(Y))
+cat("Primera etapa (elegible -> participa):", round(mean(gD), 3), "\n")
+print(round(resumen(late, se)))
+```
+
+```{.default .salida}
+Primera etapa (elegible -> participa): 0.697
+   efecto error_est    ic_inf    ic_sup
+    11578      1719      8207     14948
+```
+
+## Python
+
+```python
+k = pd.read_csv(url + "pension401k.csv")
+Y, D, Z = (k[c].to_numpy(float) for c in ("net_tfa", "p401", "e401"))   # participar, instrumentado con ser elegible
+X = k[["age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown"]].to_numpy(float)
+e = np.clip(cruzar(Z, X), 0.01, 0.99)
+
+def aipw(V):                                       # efecto de Z sobre V, doblemente robusto
+    m1, m0 = cruzar(V, X, filas=Z == 1), cruzar(V, X, filas=Z == 0)
+    return m1 - m0 + Z * (V - m1) / e - (1 - Z) * (V - m0) / (1 - e)
+
+gY, gD = aipw(Y), aipw(D)
+late = gY.mean() / gD.mean()
+se = (gY - late * gD).std(ddof=1) / gD.mean() / np.sqrt(len(Y))
+print("Primera etapa (elegible -> participa):", round(gD.mean(), 3))
+print(resumen(late, se, 0))
+```
+
+```{.default .salida}
+Primera etapa (elegible -> participa): 0.697
+efecto       11402.0
+error_est     1632.0
+ic_inf        8203.0
+ic_sup       14602.0
+```
+:::
+
+Ser elegible aumenta la participación en 70 puntos porcentuales: un instrumento muy fuerte, a diferencia del ejemplo anterior. Participar aumenta los activos de los cumplidores en unos **11 500 dólares**. Como nadie participa sin ser elegible, aquí el LATE coincide con el efecto en los participantes.
+
+## Diferencias en Diferencias
+
+### Tendencias paralelas condicionales
+
+Con dos períodos y un grupo que empieza a tratarse en el segundo ($G = 1$), a veces las tendencias paralelas solo son creíbles entre unidades parecidas:
+
+$$
+E[Y_2(0) - Y_1(0) \mid X, G = 1] = E[Y_2(0) - Y_1(0)\mid X, G = 0] .
+$$ {#eq-tp-cond}
+
+![Dentro de cada grupo de X las tendencias son paralelas. Si los tratados tienen más X = 1, la comparación cruda confunde tendencia con efecto.](../imagenes/tendencias-condicionales.png){#fig-tendencias}
+
+### Estimador doblemente robusto
+
+Sea $\Delta Y = Y_2 - Y_1$, $\mu_0(X) = E[\Delta Y\mid X, G=0]$ la tendencia de los controles y $e(X) = P(G=1\mid X)$. El efecto en los tratados es [@santanna2020; @chang2020]
+
+$$
+\text{ATT} = E\Big[\big(w_1 - w_0\big)\big(\Delta Y - \mu_0(X)\big)\Big],
+\quad
+w_1 = \frac{G}{E[G]},
+\quad
+w_0 = \frac{\frac{e(X)(1-G)}{1-e(X)}}{E\Big[\frac{e(X)(1-G)}{1-e(X)}\Big]} .
+$$ {#eq-did-dr}
+
+A cada tratado se le resta la tendencia que predice $\mu_0$, y los controles se reponderan para parecerse a los tratados. Es ortogonal y doblemente robusto, así que $\mu_0$ y $e$ se pueden estimar con ML.
+
+**Simulación.** El efecto verdadero es 1. La tendencia depende de $X_1^2$ y los tratados suelen tener valores extremos de $X_1$:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(parallel)
+did_dr <- function(dY, G, X, K = 5, aprendiz = bosque) {
+  f <- pliegues(length(dY), K)
+  mu0 <- cruzar(dY, X, f, G == 0, aprendiz)         # tendencia de los controles dado X
+  e <- pmin(pmax(cruzar(G, X, f, aprendiz = aprendiz), 0.01), 0.95)
+  w1 <- G / mean(G); w0 <- e * (1 - G) / (1 - e); w0 <- w0 / mean(w0)
+  att <- mean((w1 - w0) * (dY - mu0))
+  psi <- w1 * (dY - mu0 - mean(w1 * (dY - mu0))) - w0 * (dY - mu0 - mean(w0 * (dY - mu0)))
+  c(att = att, se = sd(psi) / sqrt(length(dY)))
+}
+fino <- function(X, y, Xn) predict(ranger(x = as.data.frame(X), y = y, num.trees = 300, mtry = 4,
+                                          min.node.size = 15), as.data.frame(Xn))$predictions
+una <- function(i, n = 2000) {
+  set.seed(i); X <- matrix(runif(n * 5, -2, 2), n, dimnames = list(NULL, paste0("x", 1:5)))
+  G <- rbinom(n, 1, plogis(0.6 * (X[, 1]^2 - 1.3) + 0.4 * X[, 2]))
+  dY <- 1 * G + X[, 1]^2 + X[, 2] + rnorm(n)        # ATT = 1; la tendencia depende de X
+  d <- did_dr(dY, G, X, aprendiz = fino)
+  c(did_simple = mean(dY[G == 1]) - mean(dY[G == 0]),
+    controles_lineales = coef(lm(dY ~ G + X))[["G"]], did_dml = d[["att"]],
+    cubre = abs(d[["att"]] - 1) < 1.96 * d[["se"]])
+}
+r <- do.call(rbind, mclapply(1:200, una, mc.cores = detectCores()))
+print(round(rbind(media = colMeans(r[, 1:3]), desv_est = apply(r[, 1:3], 2, sd)), 3))
+cat("Cobertura DML:", mean(r[, "cubre"]), "\n")
+```
+
+```{.default .salida}
+         did_simple controles_lineales did_dml
+media         2.218              1.785   0.995
+desv_est      0.080              0.068   0.073
+Cobertura DML: 0.945
+```
+
+## Python
+
+```python
+from joblib import Parallel, delayed
+from scipy.special import expit
+
+def did_dr(dY, G, X, K=5, semilla=0, modelo=None):
+    mu0 = cruzar(dY, X, semilla, K, filas=G == 0, modelo=modelo)   # tendencia de los controles dado X
+    e = np.clip(cruzar(G, X, semilla, K, modelo=modelo), 0.01, 0.95)
+    w1 = G / G.mean(); w0 = e * (1 - G) / (1 - e); w0 = w0 / w0.mean()
+    r = dY - mu0; att = np.mean((w1 - w0) * r)
+    psi = w1 * (r - np.mean(w1 * r)) - w0 * (r - np.mean(w0 * r))
+    return att, psi.std(ddof=1) / np.sqrt(len(dY))
+
+fino = RandomForestRegressor(100, min_samples_leaf=8, max_features=0.8, random_state=1)
+
+def una(i, n=2000):
+    rng = np.random.default_rng(i); X = rng.uniform(-2, 2, size=(n, 5))
+    G = rng.binomial(1, expit(0.6 * (X[:, 0]**2 - 1.3) + 0.4 * X[:, 1])).astype(float)
+    dY = 1 * G + X[:, 0]**2 + X[:, 1] + rng.normal(size=n)         # ATT = 1; la tendencia depende de X
+    lin = np.linalg.lstsq(np.column_stack([np.ones(n), G, X]), dY, rcond=None)[0][1]
+    att, se = did_dr(dY, G, X, semilla=i, modelo=fino)
+    return dY[G == 1].mean() - dY[G == 0].mean(), lin, att, abs(att - 1) < 1.96 * se
+
+r = np.array(Parallel(n_jobs=-1)(delayed(una)(i) for i in range(200)), float)
+print(pd.DataFrame([r[:, :3].mean(0), r[:, :3].std(0)], index=["media", "desv_est"],
+                   columns=["did_simple", "controles_lineales", "did_dml"]).round(3))
+print("Cobertura DML:", round(r[:, 3].mean(), 3))
+```
+
+```{.default .salida}
+          did_simple  controles_lineales  did_dml
+media          2.228               1.794    0.993
+desv_est       0.077               0.064    0.065
+Cobertura DML: 0.975
+```
+:::
+
+El DiD simple más que duplica el efecto. Agregar $X$ de forma lineal ayuda poco, porque la tendencia depende de $X_1^2$ y la regresión no lo sabe. DML lo aprende solo: promedio de 0.99 y cobertura cercana a 95%.
+
+### Aplicación: salario mínimo y empleo juvenil
+
+Datos de condados de EE. UU. entre 2003 y 2007, usados por Callaway y Sant'Anna [-@callaway2021]. Comparamos los condados cuyo estado subió el salario mínimo en 2007 con los que nunca lo subieron. $Y$ es el logaritmo del empleo juvenil y $X$ el logaritmo de la población.
+
+Como el tratamiento empieza en 2007, las comparaciones de años anteriores sirven de **placebo**:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+m <- read.csv(paste0(url, "salario_minimo.csv"))
+m <- subset(m, first.treat %in% c(0, 2007))          # tratados en 2007 y nunca tratados
+ancho <- reshape(m[, c("countyreal", "year", "lemp", "lpop", "first.treat")], idvar = c("countyreal", "lpop", "first.treat"),
+                 timevar = "year", direction = "wide")
+G <- as.numeric(ancho$first.treat == 2007); X <- as.matrix(ancho[, "lpop", drop = FALSE])
+cat("Tratados:", sum(G), " controles:", sum(1 - G), "\n")
+# Con una sola covariable no hace falta un bosque: basta un polinomio
+cubico <- function(X, y, Xn) { x <- X[, 1]
+  predict(lm(y ~ poly(x, 3)), data.frame(x = Xn[, 1])) }
+efecto <- function(t1, t0) {
+  dY <- ancho[[paste0("lemp.", t1)]] - ancho[[paste0("lemp.", t0)]]
+  s <- lm(dY ~ G); d <- did_dr(dY, G, X, K = 10, aprendiz = cubico)
+  c(did_simple = coef(s)[["G"]], d)
+}
+set.seed(32)
+print(round(rbind(`2003-2004 (placebo)` = efecto(2004, 2003), `2004-2005 (placebo)` = efecto(2005, 2004),
+                  `2005-2006 (placebo)` = efecto(2006, 2005), `2006-2007 (efecto)` = efecto(2007, 2006)), 3))
+```
+
+```{.default .salida}
+Tratados: 131  controles: 309
+                    did_simple    att    se
+2003-2004 (placebo)      0.031  0.025 0.014
+2004-2005 (placebo)     -0.003 -0.004 0.015
+2005-2006 (placebo)     -0.031 -0.029 0.018
+2006-2007 (efecto)      -0.026 -0.029 0.016
+```
+
+## Python
+
+```python
+m = pd.read_csv(url + "salario_minimo.csv")
+m = m[m["first.treat"].isin([0, 2007])]            # tratados en 2007 y nunca tratados
+ancho = m.pivot(index=["countyreal", "lpop", "first.treat"], columns="year", values="lemp").reset_index()
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures
+from sklearn.linear_model import LinearRegression
+# Con una sola covariable no hace falta un bosque: basta un polinomio
+cubico = make_pipeline(PolynomialFeatures(3), LinearRegression())
+G = (ancho["first.treat"] == 2007).to_numpy(float); X = ancho[["lpop"]].to_numpy()
+print("Tratados:", int(G.sum()), " controles:", int((1 - G).sum()))
+filas = {}
+for t1, t0, tipo in [(2004, 2003, "placebo"), (2005, 2004, "placebo"), (2006, 2005, "placebo"), (2007, 2006, "efecto")]:
+    dY = (ancho[t1] - ancho[t0]).to_numpy()
+    filas[f"{t0}-{t1} ({tipo})"] = (dY[G == 1].mean() - dY[G == 0].mean(),
+                                    *did_dr(dY, G, X, K=10, semilla=32, modelo=cubico))
+print(pd.DataFrame(filas, index=["did_simple", "att", "se"]).T.round(3))
+```
+
+```{.default .salida}
+Tratados: 131  controles: 309
+                     did_simple    att     se
+2003-2004 (placebo)       0.031  0.025  0.014
+2004-2005 (placebo)      -0.003 -0.005  0.015
+2005-2006 (placebo)      -0.031 -0.029  0.019
+2006-2007 (efecto)       -0.026 -0.030  0.016
+```
+:::
+
+El empleo juvenil cae cerca de 3% en el año de la reforma, con un error estándar de 1.6 puntos: apenas significativo al 10%. Antes de celebrarlo, mira los placebos. Entre 2005 y 2006, cuando nadie de este grupo había sido tratado, la caída estimada es *del mismo tamaño*. Con esta comparación no se puede separar el efecto de una tendencia previa.
+
+El estimador DR y el DiD simple dan casi lo mismo, porque la población explica poco de las tendencias. Con una sola covariable, ML no aporta gran cosa: brilla cuando hay muchas y no sabes cómo entran.
+
+::: {.callout-important title="Adopción escalonada"}
+Aquí usamos un solo grupo de tratamiento contra nunca tratados, a propósito. Si las unidades se tratan en momentos distintos, la regresión con efectos fijos de unidad y tiempo puede ponderar *negativamente* algunos efectos [@dechaisemartin2020]. Agregar controles con ML **no arregla** ese problema. Lo correcto es estimar por separado cada comparación válida, como hicimos arriba, y luego agregarlas.
+:::
+
+## Regresión Discontinua
+
+### Aquí ML no identifica: afina
+
+En una regresión discontinua (RD), el efecto en el corte $c$ es
+
+$$
+\tau = \lim_{r\downarrow c}E[Y\mid R = r] - \lim_{r\uparrow c}E[Y\mid R = r] .
+$$ {#eq-rd}
+
+Los controles no hacen falta para identificar $\tau$, si no cambian bruscamente en el corte. Sirven para **reducir la varianza**: si $X$ explica parte de $Y$, le quitamos ese ruido antes de comparar.
+
+Noack, Olma y Rothe [-@noack] proponen:
+
+1. Estimar con ML y cross-fitting $\hat\eta(X) = \frac12\big[\hat\mu_+(X) + \hat\mu_-(X)\big]$, el promedio de las predicciones de $Y$ a cada lado del corte, usando observaciones cercanas a él.
+2. Correr la RD usual con $Y - \hat\eta(X)$ en lugar de $Y$.
+
+Es un caso extremo de robustez: como $X$ es continua en el corte, restar *cualquier* función de $X$ deja $\tau$ intacto. Si el ML es malo solo se pierde precisión, no validez.
+
+### Aplicación: la ventaja del partido en el Senado
+
+Con datos de Cattaneo, Frandsen y Titiunik [-@cattaneo2015]: ¿ganar por poco una elección al Senado de EE. UU. le da ventaja al partido en la siguiente? $R$ es el margen demócrata y $Y$ su porcentaje de votos seis años después.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(rdrobust)
+s <- read.csv(paste0(url, "senado.csv"))
+cov <- c("presdemvoteshlag1", "demvoteshlag1", "demvoteshlag2", "population", "dopen", "dmidterm", "dpresdem", "demwinprv1")
+s <- s[complete.cases(s[, c("vote", "margin", cov)]), ]
+Y <- s$vote; R <- s$margin; X <- as.matrix(s[, cov])
+base <- rdrobust(Y, R)
+h <- 2 * base$bws["h", 1]                          # entrenar cerca del corte
+set.seed(33); f <- pliegues(length(Y), 10); w <- pmax(1 - abs(R) / h, 0)
+eta <- numeric(length(Y))
+for (k in 1:10) for (lado in c(TRUE, FALSE)) {     # un modelo a cada lado, sin usar R
+  te <- f == k; tr <- !te & w > 0 & (R >= 0) == lado
+  eta[te] <- eta[te] + bosque(X[tr, ], Y[tr], X[te, ], hoja = 5, w = w[tr]) / 2
+}
+fila <- function(m) c(efecto = m$coef["Conventional", 1], error_est = m$se["Conventional", 1],
+                      ic_inf = m$ci["Robust", 1], ic_sup = m$ci["Robust", 2], h = m$bws["h", 1])
+print(round(rbind(sin_covariables = fila(base), covariables_lineales = fila(rdrobust(Y, R, covs = X)),
+                  ajuste_ML = fila(rdrobust(Y - eta, R))), 2))
+cat("n =", length(Y), "\n")
+```
+
+```{.default .salida}
+                     efecto error_est ic_inf ic_sup     h
+sin_covariables        7.82      1.49   4.43  11.42 17.86
+covariables_lineales   7.00      1.48   3.60  10.49 17.37
+ajuste_ML              7.41      1.48   3.98  10.92 17.90
+n = 1205
+```
+
+## Python
+
+```python
+from rdrobust import rdrobust
+s = pd.read_csv(url + "senado.csv")
+cov = ["presdemvoteshlag1", "demvoteshlag1", "demvoteshlag2", "population", "dopen", "dmidterm", "dpresdem", "demwinprv1"]
+s = s.dropna(subset=["vote", "margin"] + cov)
+Y, R, X = s.vote.to_numpy(), s.margin.to_numpy(), s[cov].to_numpy(float)
+base = rdrobust(Y, R)
+h = 2 * base.bws.loc["h", "left"]                  # entrenar cerca del corte
+w = np.maximum(1 - np.abs(R) / h, 0); eta = np.zeros(len(Y))
+for tr, te in KFold(10, shuffle=True, random_state=33).split(X):
+    for lado in (True, False):                     # un modelo a cada lado, sin usar R
+        t = tr[(w[tr] > 0) & ((R[tr] >= 0) == lado)]
+        eta[te] += bosque(5).fit(X[t], Y[t], sample_weight=w[t]).predict(X[te]) / 2
+
+def fila(m):
+    return dict(efecto=m.coef.iloc[0, 0], error_est=m.se.iloc[0, 0], ic_inf=m.ci.iloc[2, 0],
+                ic_sup=m.ci.iloc[2, 1], h=m.bws.iloc[0, 0])
+print(pd.DataFrame({"sin_covariables": fila(base), "covariables_lineales": fila(rdrobust(Y, R, covs=X)),
+                    "ajuste_ML": fila(rdrobust(Y - eta, R))}).T.round(2))
+print("n =", len(Y))
+```
+
+```{.default .salida}
+                      efecto  error_est  ic_inf  ic_sup      h
+sin_covariables         7.82       1.49    4.43   11.42  17.86
+covariables_lineales    7.00       1.48    3.60   10.49  17.37
+ajuste_ML               7.47       1.46    4.09   10.91  17.91
+n = 1205
+```
+:::
+
+Ganar por poco aumenta el voto en la elección siguiente entre 7 y 8 puntos. El ajuste con ML da un efecto parecido, como debe ser, y el error estándar baja apenas de 1.49 a entre 1.46 y 1.48. **La ganancia es mínima**, porque estas covariables predicen poco del voto una vez que estamos cerca del corte. Es un resultado útil: el ajuste no hizo daño, pero tampoco hace milagros. El ejercicio 2 muestra un caso donde sí ayuda mucho.
+
+## Resumen
+
+| Diseño | Funciones que estima ML | Qué aporta ML | Qué **no** arregla |
+|:--|:--|:--|:--|
+| IV | $E[Y\mid X]$, $E[D\mid X]$, $E[Z\mid X]$ | Controles flexibles | Instrumento débil o inválido |
+| DiD | $E[\Delta Y\mid X, G=0]$, $P(G=1\mid X)$ | Tendencias paralelas dado $X$ | Tendencias no paralelas, pesos negativos |
+| RD | $E[Y\mid X]$ cerca del corte | Precisión | Manipulación de $R$ en el corte |
+
 ## Ejercicios
 
-::: {.pendiente}
-Por escribir.
+**1. Doble robustez (computacional).** En la simulación de DiD, usa las funciones verdaderas y luego reemplaza $\mu_0$, $e$ o ambas por constantes. ¿Cuándo sobrevive el estimador?
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(106); n <- 2e5
+x <- runif(n, -2, 2); p <- plogis(0.6 * (x^2 - 1.3)); G <- rbinom(n, 1, p); dY <- G + x^2 + rnorm(n)   # ATT = 1
+att <- function(mu, e) { w1 <- G / mean(G); w0 <- e * (1 - G) / (1 - e); w0 <- w0 / mean(w0); mean((w1 - w0) * (dY - mu)) }
+mal <- rep(0, n); mal_e <- rep(mean(G), n)
+print(round(c(ambas_bien = att(x^2, p), solo_tendencia_bien = att(x^2, mal_e), solo_propension_bien = att(mal, p),
+              ambas_mal = att(mal, mal_e)), 3))
+```
+
+```{.default .salida}
+          ambas_bien  solo_tendencia_bien solo_propension_bien
+               0.999                0.996                1.009
+           ambas_mal
+               1.781
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd
+from scipy.special import expit
+rng = np.random.default_rng(106); n = 200_000
+x = rng.uniform(-2, 2, n); p = expit(0.6 * (x**2 - 1.3)); G = rng.binomial(1, p); dY = G + x**2 + rng.normal(size=n)   # ATT = 1
+def att(mu, e):
+    w1 = G / G.mean(); w0 = e * (1 - G) / (1 - e); return np.mean((w1 - w0 / w0.mean()) * (dY - mu))
+mal, mal_e = np.zeros(n), np.full(n, G.mean())
+print(pd.Series(dict(ambas_bien=att(x**2, p), solo_tendencia_bien=att(x**2, mal_e),
+                     solo_propension_bien=att(mal, p), ambas_mal=att(mal, mal_e))).round(3).to_string())
+```
+
+```{.default .salida}
+ambas_bien              1.000
+solo_tendencia_bien     1.000
+solo_propension_bien    0.991
+ambas_mal               1.783
+```
+:::
+
+Basta con acertar en una de las dos. Si fallan ambas, el resultado es el del DiD simple.
+:::
+
+**2. RD con controles muy informativos (computacional).** Simula una RD con salto de 0.5 donde $Y$ dependa de $X_1^2$. Compara el error estándar sin controles, con controles lineales y con ajuste por ML.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(rdrobust); library(ranger)
+una <- function(i, n = 1500) {
+  set.seed(i); R <- runif(n, -1, 1); X <- matrix(rnorm(n * 4), n, dimnames = list(NULL, paste0("x", 1:4)))
+  Y <- 0.5 * (R >= 0) + R + 2 * X[, 1]^2 + X[, 2] + rnorm(n, sd = 0.5)
+  f <- sample(rep(1:5, length.out = n)); eta <- numeric(n)
+  for (k in 1:5) { te <- f == k; m <- ranger(x = as.data.frame(X[!te, ]), y = Y[!te], num.trees = 200, mtry = 3)
+    eta[te] <- predict(m, as.data.frame(X[te, ]))$predictions }
+  g <- function(m) c(m$coef[1], m$se[1])
+  c(g(rdrobust(Y, R)), g(rdrobust(Y, R, covs = X)), g(rdrobust(Y - eta, R))) }
+r <- sapply(1:40, una)
+print(round(data.frame(efecto_medio = rowMeans(r)[c(1, 3, 5)], error_est_medio = rowMeans(r)[c(2, 4, 6)],
+                       row.names = c("sin covariables", "lineales", "ajuste ML")), 2))
+```
+
+```{.default .salida}
+                efecto_medio error_est_medio
+sin covariables         0.56            0.61
+lineales                0.50            0.57
+ajuste ML               0.49            0.14
+```
+
+## Python
+
+```python
+from rdrobust import rdrobust
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import cross_val_predict
+def una(i, n=1500):
+    rng = np.random.default_rng(i); R, X = rng.uniform(-1, 1, n), rng.normal(size=(n, 4))
+    Y = 0.5 * (R >= 0) + R + 2 * X[:, 0]**2 + X[:, 1] + rng.normal(scale=0.5, size=n)
+    eta = cross_val_predict(RandomForestRegressor(200, min_samples_leaf=5, max_features=0.75, n_jobs=-1, random_state=1), X, Y, cv=5)
+    g = lambda m: (m.coef.iloc[0, 0], m.se.iloc[0, 0])
+    return [*g(rdrobust(Y, R)), *g(rdrobust(Y, R, covs=X)), *g(rdrobust(Y - eta, R))]
+r = np.mean([una(i) for i in range(40)], axis=0).reshape(3, 2)
+print(pd.DataFrame(r, index=["sin covariables", "lineales", "ajuste ML"], columns=["efecto_medio", "error_est_medio"]).round(2))
+```
+
+```{.default .salida}
+                 efecto_medio  error_est_medio
+sin covariables          0.31             0.63
+lineales                 0.30             0.59
+ajuste ML                0.45             0.16
+```
+:::
+
+El error estándar baja de alrededor de 0.6 a 0.15 con el ajuste por ML: es como multiplicar la muestra por 16. Los controles lineales casi no ayudan, porque $X_1$ entra al cuadrado. Los efectos promedio sin ajuste están lejos de 0.5 en algunas filas solo por ruido: con 40 repeticiones y errores de 0.6, el promedio todavía se mueve bastante.
+:::
+
+**3. ¿Por qué se cancela el error en RD?** Muestra que si $\eta(X)$ es cualquier función y la distribución de $X$ dado $R = r$ es continua en $c$, la RD de $Y - \eta(X)$ tiene el mismo $\tau$.
+
+::: {.callout-tip collapse="true" title="Solución"}
+La RD de $Y - \eta(X)$ es $\tau - \big[\lim_{r\downarrow c}E[\eta(X)\mid R=r] - \lim_{r\uparrow c}E[\eta(X)\mid R = r]\big]$. Por la continuidad de la distribución de $X$ en $c$, los dos límites son iguales y el término entre corchetes es cero.
+:::
+
+**4. LATE y participación.** Con los resultados del 401(k), divide el efecto de la elegibilidad (tema 2.2) por la primera etapa. ¿Obtienes el LATE? ¿Por qué es mayor que el efecto de la elegibilidad?
+
+::: {.callout-tip collapse="true" title="Solución"}
+Sí, es la @eq-late: unos 8 mil dólares divididos por 0.70 dan cerca de 11 500. El efecto de la elegibilidad promedia a quienes participan (que reciben todo el efecto) con quienes no (que reciben cero, por la restricción de exclusión). Al dividir por la fracción que participa se recupera el efecto en los cumplidores.
+:::
+
+**5. Otro grupo tratado (computacional).** Repite el DiD con los 40 condados tratados en 2006, comparando 2005 y 2006 contra los nunca tratados. Con 40 tratados, ¿qué aprendiz usarías? Luego combina este efecto con el de 2007 ponderando por el número de tratados.
+
+::: {.callout-tip collapse="true" title="Pista"}
+Cambia el filtro a `first.treat` en $\{0, 2006\}$ y usa el aprendiz cúbico: con 40 tratados, un modelo flexible para $e(X)$ sobreajusta. El promedio ponderado usa pesos $40/171$ y $131/171$. No uses los condados tratados en 2007 como controles después de 2006: ya estarían tratados.
 :::
 
 ## Para leer más
 
-::: {.pendiente}
-Por escribir.
-:::
+- **IV:** @belloni2012 para escoger entre muchos instrumentos con lasso, y el [capítulo de DML-IV](https://www.causalmlbook.com/selection-on-unobservables-and-dml-iv.html) de @yuksel.
+- **DiD:** @santanna2020, @chang2020 y @dechaisemartin2020.
+- **RD:** @noack y @calonico2019 para el ajuste lineal.
+- Los [tutoriales de IV parcialmente lineal](https://alexanderquispe.github.io/ml_book/doubledebiased-ml-for-partially-linear-iv-model.html) de @quispe, con el mismo ejemplo de Acemoglu et al.

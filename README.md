@@ -24,3 +24,12 @@ Desde ahí, cada cambio en `main` vuelve a publicar el libro.
 - En tu computador: instala Quarto y corre `quarto preview`.
 
 El formato de ecuaciones, recuadros, figuras y citas está en `guia-de-edicion.qmd`.
+
+## Qué hay en cada carpeta
+
+- `modulo-1` a `modulo-5`: el texto, un archivo por tema.
+- `codigo/`: el código completo de cada tema en R y Python, y `figuras.py`, que genera las figuras.
+- `datos/`: los datos que usan los ejemplos, con sus fuentes.
+- `numerar.lua`: ajusta la numeración de ecuaciones y figuras al armar el libro. No hay que tocarlo.
+
+El libro no ejecuta el código al publicarse. Las salidas que aparecen en los módulos 2 y 3 salen de correr los archivos de `codigo/`. Si cambias un ejemplo, vuelve a correrlo y pega la salida nueva.

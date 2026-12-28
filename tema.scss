@@ -33,3 +33,10 @@ h2 { border-bottom: 0; margin-top: 2.4rem; }
 .modulo h3 a:hover { text-decoration: underline; }
 .modulo p { margin-bottom: .4rem; }
 .modulo .quien { color: #48605f; font-size: .92rem; font-weight: 500; }
+
+pre.salida { background: #f4f7f6; border-left: 3px solid #9db8b5; font-size: .82em; margin-top: -.4rem; }
+pre.salida code { color: #2b4445; }
+div.sourceCode:has(+ pre.salida) { margin-bottom: .4rem; }
+.quarto-figure img { border-radius: 4px; }
+div.sourceCode pre, pre.sourceCode { font-size: .8em; }
+span.math.display, .quarto-math-with-attribute, mjx-container[display="true"] { display: block; overflow-x: auto; overflow-y: hidden; max-width: 100%; }

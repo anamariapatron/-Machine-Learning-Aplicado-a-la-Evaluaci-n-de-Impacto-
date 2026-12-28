@@ -6,13 +6,43 @@ title: "Módulo 2. Machine Learning para fortalecer la estimación causal"
 A cargo de Ana María Patrón Piñerez
 :::
 
-::: {.pendiente}
-Por escribir.
-:::
+El Machine Learning es muy bueno prediciendo. La econometría es muy cuidadosa estimando efectos. Este módulo muestra cómo usar lo primero **sin** perder lo segundo: ML se encarga de los controles y un puntaje bien escogido protege el parámetro que interesa.
+
+El hilo conductor es una pregunta real: **¿ofrecer un plan de ahorro 401(k) aumenta la riqueza de los hogares?** La respondemos primero suponiendo que la elegibilidad es casi aleatoria dado el ingreso, y luego con un instrumento.
 
 ## Temas
 
-1. [Alta dimensionalidad y regularización](1-alta-dimensionalidad.qmd)
-2. [Double/Debiased Machine Learning (DML)](2-dml.qmd)
-3. [Cross-fitting y ortogonalidad](3-cross-fitting-ortogonalidad.qmd)
-4. [Aplicaciones de DML](4-aplicaciones-dml.qmd)
+| | Tema | Pregunta que responde | Minutos |
+|:-:|:--|:--|--:|
+| 2.1 | [Alta dimensionalidad y regularización](1-alta-dimensionalidad.qmd) | ¿Qué hago si tengo demasiados controles? | 55 |
+| 2.2 | [Double/Debiased Machine Learning (DML)](2-dml.qmd) | ¿Cómo uso cualquier método de ML para estimar un efecto? | 60 |
+| 2.3 | [Cross-fitting y ortogonalidad](3-cross-fitting-ortogonalidad.qmd) | ¿Por qué funciona, y cuándo falla? | 45 |
+| 2.4 | [Aplicaciones de DML](4-aplicaciones-dml.qmd) | ¿Y si uso instrumentos, DiD o RD? | 80 |
+| | **Total** | | **240** |
+
+Los minutos incluyen uno o dos ejercicios en clase por tema. Los demás quedan para la casa. Cada tema trae al inicio un plan de clase por bloques.
+
+## Antes de empezar
+
+Necesitas regresión lineal, resultados potenciales y nociones de variables instrumentales y DiD (Módulo 1).
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+install.packages(c("glmnet", "hdm", "ranger", "rdrobust", "sandwich"))
+```
+
+## Python
+
+```bash
+pip install numpy pandas scipy statsmodels scikit-learn joblib doubleml rdrobust
+```
+:::
+
+::: {.callout-note title="Sobre el código"}
+- Todo el código se ejecutó, y lo que aparece debajo de cada bloque es su salida real.
+- R y Python usan generadores aleatorios y bosques distintos: los resultados son parecidos, no idénticos.
+- Las simulaciones pueden tardar varios minutos. En clase, baja el número de repeticiones a 20 o 50.
+- Los datos se leen directamente desde el repositorio del curso. No hay que descargar nada.
+:::

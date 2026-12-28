@@ -3,51 +3,569 @@ title: "3.3 Causal Tree y Causal Forest"
 ---
 
 ::: {.objetivo}
-**Al final de este tema podrás:** por escribir.
+**Al final de este tema podrás:**
+
+- explicar en qué se diferencia un árbol causal de uno de predicción;
+- decir qué es la honestidad y por qué hace válidos los intervalos;
+- estimar un bosque causal, leer sus resultados y calcular efectos con intervalos para perfiles concretos.
 :::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 70 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| Motivación | 5 |
+| Causal Tree: cómo se corta | 15 |
+| Honestidad | 10 |
+| Causal Forest: del árbol al bosque | 15 |
+| Aplicación: 401(k) | 15 |
+| Ejercicios | 10 |
+:::
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-3.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-3.py)
 
 ## Motivación
 
-::: {.pendiente}
-Por escribir.
-:::
+En 3.1 los grupos los definíamos nosotros. Un árbol causal los **busca en los datos**: divide a la población en regiones donde el efecto es parecido por dentro y distinto entre ellas.
+
+![Un árbol causal es una partición de X con un efecto por región. Los números son ilustrativos.](../imagenes/arbol-causal.png){#fig-arbol}
+
+Un bosque causal promedia miles de árboles y pasa de un efecto por grupo a un efecto suave para cada $x$, con error estándar.
 
 ## Causal Tree
 
-::: {.pendiente}
-Por escribir.
-:::
+### Qué se optimiza
 
-## Causal Forest
+Un árbol de **predicción** corta donde más cambia el nivel de $Y$. Un árbol **causal** corta donde más cambia el **efecto**. En un experimento, el efecto estimado en una hoja $L$ es la diferencia de medias dentro de ella:
 
-::: {.pendiente}
-Por escribir.
-:::
+$$
+\hat\tau(L) = \bar Y_{L,\,D=1} - \bar Y_{L,\,D=0} .
+$$
 
-## Ejemplo en código
+Al dividir un nodo de tamaño $n$ en izquierda ($I$) y derecha ($R$), se busca el corte que maximiza
+
+$$
+\frac{n_I\, n_R}{n^2}\,\big(\hat\tau(I) - \hat\tau(R)\big)^2 .
+$$ {#eq-corte}
+
+El primer factor evita hojas diminutas; el segundo busca heterogeneidad. Athey e Imbens [-@atheyimbens2016] agregan un término que penaliza la varianza:
+
+$$
+\frac{1}{n}\sum_i \hat\tau^2(X_i)
+- \Big(\frac{1}{n^{tr}} + \frac{1}{n^{est}}\Big)\sum_{L}\Big(\frac{S^2_{1}(L)}{p} + \frac{S^2_{0}(L)}{1-p}\Big),
+$$ {#eq-emse}
+
+donde $S^2_d(L)$ es la varianza de $Y$ en la hoja para el grupo $d$ y $p$ la fracción de tratados. Un corte solo vale la pena si la heterogeneidad que revela supera el ruido que agrega.
+
+### Un corte a mano
+
+$X_1$ mueve mucho el nivel de $Y$, pero no el efecto. $X_2$ cambia el efecto de 0 a 2:
 
 ::: {.panel-tabset group="lenguaje"}
 ## R
 
 ```r
-# Código en R
+set.seed(60)
+n <- 2000; X <- matrix(rnorm(n * 4), n); D <- rbinom(n, 1, 0.5)
+Y <- 3 * X[, 1] + D * 2 * (X[, 2] > 0) + rnorm(n)   # X1 mueve el nivel; X2 mueve el EFECTO
+dif <- function(i) mean(Y[i & D == 1]) - mean(Y[i & D == 0])
+mejor <- function(criterio) {
+  g <- expand.grid(var = 1:4, q = seq(0.1, 0.9, 0.05))
+  g$corte <- mapply(function(v, q) quantile(X[, v], q), g$var, g$q)
+  g$valor <- mapply(function(v, c) { L <- X[, v] <= c; criterio(L, mean(L)) }, g$var, g$corte)
+  g[which.max(g$valor), c("var", "corte")]
+}
+pred   <- mejor(function(L, p) p * (1 - p) * (mean(Y[L]) - mean(Y[!L]))^2)   # árbol de predicción
+causal <- mejor(function(L, p) p * (1 - p) * (dif(L) - dif(!L))^2)           # árbol causal
+cat("Corte predictivo: X", pred$var, " <= ", round(pred$corte, 2), "\n", sep = "")
+cat("Corte causal:     X", causal$var, " <= ", round(causal$corte, 2), "\n", sep = "")
+L <- X[, causal$var] <= causal$corte
+cat("Efecto a la izquierda:", round(dif(L), 2), "  a la derecha:", round(dif(!L), 2), "\n")
+```
+
+```{.default .salida}
+Corte predictivo: X1 <= -0.08
+Corte causal:     X2 <= 0.03
+Efecto a la izquierda: 0.36   a la derecha: 1.83
 ```
 
 ## Python
 
 ```python
-# Código en Python
+import numpy as np, pandas as pd
+rng = np.random.default_rng(60)
+n = 2000; X = rng.normal(size=(n, 4)); D = rng.binomial(1, 0.5, n)
+Y = 3 * X[:, 0] + D * 2 * (X[:, 1] > 0) + rng.normal(size=n)   # X1 mueve el nivel; X2 mueve el EFECTO
+dif = lambda i: Y[i & (D == 1)].mean() - Y[i & (D == 0)].mean()
+
+def mejor(criterio):
+    op = [(criterio(X[:, v] <= c, np.mean(X[:, v] <= c)), v, c)
+          for v in range(4) for c in np.quantile(X[:, v], np.arange(0.1, 0.91, 0.05))]
+    return max(op)[1:]
+
+pred = mejor(lambda L, p: p * (1 - p) * (Y[L].mean() - Y[~L].mean())**2)   # árbol de predicción
+causal = mejor(lambda L, p: p * (1 - p) * (dif(L) - dif(~L))**2)           # árbol causal
+print(f"Corte predictivo: X{pred[0] + 1} <= {pred[1]:.2f}")
+print(f"Corte causal:     X{causal[0] + 1} <= {causal[1]:.2f}")
+L = X[:, causal[0]] <= causal[1]
+print("Efecto a la izquierda:", round(dif(L), 2), "  a la derecha:", round(dif(~L), 2))
+```
+
+```{.default .salida}
+Corte predictivo: X1 <= -0.06
+Corte causal:     X2 <= 0.01
+Efecto a la izquierda: -0.19   a la derecha: 2.01
 ```
 :::
 
+El árbol de predicción se va por $X_1$ y el causal por $X_2$. Por eso no sirve entrenar un árbol normal y luego comparar tratados y controles en sus hojas.
+
+## Honestidad
+
+Si buscas el grupo con el mayor efecto y luego estimas el efecto **con los mismos datos**, encontrarás uno grande aunque no exista: escogiste la hoja justamente porque el azar la favoreció. Es la trampa de los subgrupos de 3.1, automatizada.
+
+Un árbol **honesto** separa las tareas:
+
+![La mitad A decide la estructura y la mitad B estima. Ninguna observación hace las dos cosas.](../imagenes/honestidad.png){#fig-honestidad}
+
+En esta simulación el efecto es **cero para todos**. Buscamos la hoja con el mayor efecto y medimos qué tan seguido el intervalo de 95% contiene el cero:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+una <- function(n = 400, p = 10) {                  # el efecto verdadero es CERO para todos
+  X <- matrix(rnorm(n * p), n); D <- rbinom(n, 1, 0.5); Y <- rnorm(n)
+  ef <- function(i) { a <- Y[i & D == 1]; b <- Y[i & D == 0]
+    c(mean(a) - mean(b), sqrt(var(a) / length(a) + var(b) / length(b))) }
+  buscar <- function(m) {                           # hoja con el mayor efecto usando las filas m
+    best <- c(-Inf, NA, NA, NA)
+    for (v in 1:p) for (c in quantile(X[m, v], seq(0.2, 0.8, 0.1))) for (s in c(-1, 1)) {
+      e <- ef(m & s * X[, v] <= s * c)[1]; if (e > best[1]) best <- c(e, v, c, s) }
+    function(filas) ef(filas & best[4] * X[, best[2]] <= best[4] * best[3])
+  }
+  todo <- rep(TRUE, n); A <- seq_len(n) <= n / 2
+  ad <- buscar(todo)(todo)                          # adaptativo: busca y estima con lo mismo
+  ho <- buscar(A)(!A)                               # honesto: busca con A, estima con B
+  c(ad[1], abs(ad[1]) < 1.96 * ad[2], ho[1], abs(ho[1]) < 1.96 * ho[2])
+}
+r <- rowMeans(replicate(400, una()))
+print(round(rbind(adaptativo = c(efecto_medio = r[1], cobertura = r[2]), honesto = r[3:4]), 3))
+```
+
+```{.default .salida}
+           efecto_medio cobertura
+adaptativo        0.393     0.605
+honesto           0.014     0.958
+```
+
+## Python
+
+```python
+from joblib import Parallel, delayed
+
+def una(i, n=400, p=10):                             # el efecto verdadero es CERO para todos
+    rng = np.random.default_rng(i)
+    X, D, Y = rng.normal(size=(n, p)), rng.binomial(1, 0.5, n), rng.normal(size=n)
+    def ef(i):
+        a, b = Y[i & (D == 1)], Y[i & (D == 0)]
+        return a.mean() - b.mean(), np.sqrt(a.var(ddof=1) / len(a) + b.var(ddof=1) / len(b))
+    def buscar(m):                                   # hoja con el mayor efecto usando las filas m
+        _, v, c, s = max((ef(m & (s * X[:, v] <= s * c))[0], v, c, s) for v in range(p)
+                         for c in np.quantile(X[m, v], np.arange(0.2, 0.81, 0.1)) for s in (-1, 1))
+        return lambda filas: ef(filas & (s * X[:, v] <= s * c))
+    todo = np.ones(n, bool); A = np.arange(n) < n / 2
+    ad = buscar(todo)(todo)                          # adaptativo: busca y estima con lo mismo
+    ho = buscar(A)(~A)                               # honesto: busca con A, estima con B
+    return ad[0], abs(ad[0]) < 1.96 * ad[1], ho[0], abs(ho[0]) < 1.96 * ho[1]
+
+r = np.mean(Parallel(n_jobs=-1)(delayed(una)(i) for i in range(400)), axis=0)
+print(pd.DataFrame([r[:2], r[2:]], index=["adaptativo", "honesto"], columns=["efecto_medio", "cobertura"]).round(3))
+```
+
+```{.default .salida}
+            efecto_medio  cobertura
+adaptativo         0.388      0.608
+honesto           -0.031      0.942
+```
+:::
+
+El método adaptativo "descubre" un efecto promedio de 0.39 donde no hay nada, y su intervalo de 95% cubre el cero solo el 61% de las veces. El honesto queda centrado en cero y cubre cerca de 95%.
+
+::: {.callout-tip title="¿Se desperdicia la mitad de los datos?"}
+En un solo árbol, sí: es el precio de una inferencia válida. En un bosque casi no, porque cada observación hace un papel distinto en árboles distintos.
+:::
+
+## Causal Forest
+
+### Del árbol al bosque
+
+Un árbol es fácil de leer e inestable: con otra muestra, los cortes cambian. Un bosque causal [@wagerathey2018; @atheytw2019] crece miles de árboles honestos con submuestras. La forma más útil de entenderlo es como un método de **vecinos cercanos con pesos aprendidos**.
+
+Para un punto $x$, mira en cada árbol en qué hoja cae. El peso de la observación $i$ es la frecuencia con que comparte hoja con $x$:
+
+$$
+\alpha_i(x) = \frac1B\sum_{b=1}^B \frac{\mathbb 1\{X_i \in L_b(x)\}}{|L_b(x)|} .
+$$ {#eq-pesos}
+
+Con esos pesos se corre, alrededor de $x$, la regresión de residuos de DML:
+
+$$
+\hat\tau(x) = \frac{\sum_i \alpha_i(x)\,\tilde D_i\,\tilde Y_i}{\sum_i \alpha_i(x)\,\tilde D_i^2},
+\qquad
+\tilde Y_i = Y_i - \hat\ell(X_i),\;\; \tilde D_i = D_i - \hat e(X_i) .
+$$ {#eq-cf}
+
+Es el R-learner de 3.2 resuelto **localmente**. (Para simplificar omitimos la constante local que incluye `grf`.)
+
+![El tamaño de cada punto es su peso para predecir en x. El vecindario se estira en la dirección donde el efecto casi no cambia.](../imagenes/pesos-bosque.png){#fig-pesos width=75%}
+
+A diferencia de un kernel, que se encoge por igual en todas las dimensiones, el bosque aprende cuáles variables importan. Residualizar antes, o **centrar**, es lo que elimina la confusión (ejercicio 3).
+
+### Inferencia
+
+Con honestidad, submuestras de tamaño adecuado y suavidad de $\tau$,
+
+$$
+\frac{\hat\tau(x) - \tau(x)}{\hat\sigma(x)} \xrightarrow{d} N(0,1),
+$$
+
+así que se pueden construir intervalos para cada $x$. Dos cuidados: son intervalos **punto a punto**, no para toda la curva a la vez, y con muchas variables o cambios bruscos el sesgo puede hacer que cubran menos de lo prometido.
+
+### Simulación con confusión
+
+El tratamiento depende de $X_1$, que también mueve $Y$. El efecto sube de 1 a 3 con $X_2$:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(grf)
+simular <- function(n, p = 10) {
+  X <- matrix(rnorm(n * p), n); e <- plogis(0.5 * X[, 1]); D <- rbinom(n, 1, e)
+  tau <- 1 + plogis(4 * X[, 2]) * 2                 # sube de 1 a 3 con X2
+  list(X = X, D = D, tau = tau, Y = X[, 1] + X[, 3]^2 + D * tau + rnorm(n))
+}
+set.seed(61); s <- simular(4000)
+cf <- causal_forest(s$X, s$Y, s$D, num.trees = 2000)
+Xt <- matrix(0, 5, 10); Xt[, 2] <- c(-1.5, -0.75, 0, 0.75, 1.5)
+pr <- predict(cf, Xt, estimate.variance = TRUE); se <- sqrt(pr$variance.estimates)
+print(round(data.frame(x2 = Xt[, 2], verdadero = 1 + plogis(4 * Xt[, 2]) * 2, estimado = pr$predictions,
+                       ic_inf = pr$predictions - 1.96 * se, ic_sup = pr$predictions + 1.96 * se), 2), row.names = FALSE)
+print(round(average_treatment_effect(cf), 3))
+cat("ATE verdadero en la muestra:", round(mean(s$tau), 3), "\n")
+```
+
+```{.default .salida}
+    x2 verdadero estimado ic_inf ic_sup
+ -1.50      1.00     1.21   1.01   1.41
+ -0.75      1.09     1.19   0.91   1.48
+  0.00      2.00     2.18   1.71   2.64
+  0.75      2.91     2.94   2.73   3.14
+  1.50      3.00     2.99   2.74   3.24
+estimate  std.err
+   2.123    0.038
+ATE verdadero en la muestra: 2.011
+```
+
+## Python
+
+```python
+from econml.dml import CausalForestDML
+from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
+from scipy.special import expit
+
+def simular(rng, n, p=10):
+    X = rng.normal(size=(n, p)); D = rng.binomial(1, expit(0.5 * X[:, 0]))
+    tau = 1 + 2 * expit(4 * X[:, 1])                 # sube de 1 a 3 con X2
+    return X, D, tau, X[:, 0] + X[:, 2]**2 + D * tau + rng.normal(size=n)
+
+def bosque_causal(hoja_n=20, semilla=61):
+    return CausalForestDML(model_y=RandomForestRegressor(300, min_samples_leaf=hoja_n, max_features=0.5, n_jobs=-1, random_state=1),
+                           model_t=RandomForestClassifier(300, min_samples_leaf=hoja_n, max_features=0.5, n_jobs=-1, random_state=1),
+                           discrete_treatment=True, n_estimators=2000, min_samples_leaf=5, cv=5, random_state=semilla)
+
+X, D, tau, Y = simular(np.random.default_rng(61), 4000)
+cf = bosque_causal().fit(Y, D, X=X)
+Xt = np.zeros((5, 10)); Xt[:, 1] = [-1.5, -0.75, 0, 0.75, 1.5]
+lo, hi = cf.effect_interval(Xt, alpha=0.05)
+print(pd.DataFrame(dict(x2=Xt[:, 1], verdadero=1 + 2 * expit(4 * Xt[:, 1]), estimado=cf.effect(Xt),
+                        ic_inf=lo, ic_sup=hi)).round(2).to_string(index=False))
+print("ATE doblemente robusto:", np.round(cf.ate_, 3), " error estándar:", np.round(cf.ate_stderr_, 3))
+print("ATE verdadero en la muestra:", round(tau.mean(), 3))
+```
+
+```{.default .salida}
+   x2  verdadero  estimado  ic_inf  ic_sup
+-1.50       1.00      1.08    0.85    1.32
+-0.75       1.09      1.15    0.82    1.48
+ 0.00       2.00      2.04    1.85    2.23
+ 0.75       2.91      2.84    2.66    3.02
+ 1.50       3.00      2.92    2.75    3.10
+ATE doblemente robusto: [1.982]  error estándar: [0.042]
+ATE verdadero en la muestra: 2.007
+```
+:::
+
+El bosque recupera la forma del CATE y los intervalos cubren el valor verdadero en casi todos los puntos. En los extremos planos la curva estimada queda un poco comprimida (sobrestima donde el efecto es 1), que es la huella típica del suavizado: promedia con vecinos que tienen un efecto mayor.
+
+En R, el ATE estimado queda casi 3 errores estándar por encima del verdadero. ¿El método está mal? Repetimos la simulación con 12 semillas y la desviación promedio fue de solo 0.025, menor que un error estándar: fue sobre todo una muestra con mala suerte. **No juzgues un estimador por una sola simulación.**
+
+::: {.callout-note title="Paquetes"}
+En R usamos `grf`, de los autores del método. En Python, `CausalForestDML` de `econml`, que hace los mismos dos pasos: residualiza con los modelos que le des y luego crece el bosque. Los detalles internos difieren, así que los números son parecidos, no idénticos.
+:::
+
+## Aplicación: 401(k)
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+k <- read.csv(paste0(url, "pension401k.csv"))
+Y <- k$net_tfa; D <- k$e401
+X <- k[, c("age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown")]
+cf <- causal_forest(X, Y, D, num.trees = 2000, seed = 62)
+tau <- predict(cf)$predictions                      # predicciones out-of-bag
+print(round(average_treatment_effect(cf, target.sample = "all")))
+print(round(average_treatment_effect(cf, target.sample = "treated")))
+print(round(quantile(tau, c(.05, .25, .5, .75, .95))))
+```
+
+```{.default .salida}
+estimate  std.err
+    7986     1127
+estimate  std.err
+   10612     1592
+   5%   25%   50%   75%   95%
+  253  3183  5835 10925 23245
+```
+
+## Python
+
+```python
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+k = pd.read_csv(url + "pension401k.csv")
+cols = ["age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown"]
+Y, D, X = k.net_tfa.to_numpy(float), k.e401.to_numpy(), k[cols]
+cf = bosque_causal(25, 62).fit(Y, D, X=X)
+print("ATE:", np.round(cf.ate_), " error estándar:", np.round(cf.ate_stderr_))
+print("ATT:", np.round(cf.att_(T=1)), " error estándar:", np.round(cf.att_stderr_(T=1)))
+tau = cf.effect(X)
+print("Cuantiles del CATE:", np.quantile(tau, [.05, .25, .5, .75, .95]).round())
+```
+
+```{.default .salida}
+ATE: [7816.]  error estándar: [1153.]
+ATT: [9760.]  error estándar: [2182.]
+Cuantiles del CATE: [ -937.  2597.  5757. 11266. 25092.]
+```
+:::
+
+El ATE, cercano a 8 mil dólares, coincide con el de 2.2. El efecto en los tratados es mayor: los elegibles tienden a ser quienes más ganan con el plan. Los cuantiles sugieren mucha heterogeneidad, desde casi cero hasta más de 20 mil dólares. ¿Es real o es ruido? **Todavía no lo sabemos**: esa es la pregunta de 3.4.
+
+### ¿Qué variables usa el bosque?
+
+La importancia es una medida de qué tan seguido se usa cada variable para cortar, con más peso para los primeros cortes:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+imp <- setNames(variable_importance(cf)[, 1], names(X))
+print(round(sort(imp, decreasing = TRUE), 2))
+```
+
+```{.default .salida}
+    inc     age    educ   fsize    pira twoearn      db    hown    marr
+   0.65    0.16    0.10    0.02    0.02    0.02    0.01    0.01    0.01
+```
+
+## Python
+
+```python
+print(pd.Series(cf.feature_importances_, cols).sort_values(ascending=False).round(2).to_string())
+```
+
+```{.default .salida}
+inc        0.69
+age        0.15
+educ       0.07
+fsize      0.04
+twoearn    0.02
+db         0.02
+pira       0.01
+marr       0.00
+hown       0.00
+```
+:::
+
+::: {.callout-warning title="Cómo NO leer la importancia"}
+No dice en qué dirección cambia el efecto, ni es una prueba de hipótesis, ni es causal. Si dos variables están correlacionadas se reparten la importancia. Además, las variables continuas tienen más puntos de corte posibles que las binarias y suelen salir favorecidas.
+:::
+
+### Efectos para perfiles concretos
+
+Esto es más fácil de comunicar que un histograma:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+pf <- data.frame(age = c(30, 45, 60), inc = c(20000, 45000, 90000), educ = c(12, 14, 16), fsize = 3,
+                 marr = c(0, 1, 1), twoearn = c(0, 1, 1), db = 0, pira = c(0, 0, 1), hown = c(0, 1, 1))
+p <- predict(cf, pf, estimate.variance = TRUE); se <- sqrt(p$variance.estimates)
+print(round(cbind(pf[, c("age", "inc")], cate = p$predictions, ic_inf = p$predictions - 1.96 * se,
+                  ic_sup = p$predictions + 1.96 * se)), row.names = FALSE)
+```
+
+```{.default .salida}
+ age   inc  cate ic_inf ic_sup
+  30 20000   583  -1374   2540
+  45 45000 11343   6485  16200
+  60 90000 29365 -16523  75253
+```
+
+## Python
+
+```python
+pf = pd.DataFrame(dict(age=[30, 45, 60], inc=[20000, 45000, 90000], educ=[12, 14, 16], fsize=3,
+                       marr=[0, 1, 1], twoearn=[0, 1, 1], db=0, pira=[0, 0, 1], hown=[0, 1, 1]))[cols]
+lo, hi = cf.effect_interval(pf, alpha=0.05)
+print(pf[["age", "inc"]].assign(cate=cf.effect(pf), ic_inf=lo, ic_sup=hi).round(0).astype(int).to_string(index=False))
+```
+
+```{.default .salida}
+ age   inc  cate  ic_inf  ic_sup
+  30 20000  1635   -1025    4296
+  45 45000 10750    6815   14685
+  60 90000 38649    -909   78206
+```
+:::
+
+Para el hogar joven de ingreso bajo no se puede descartar un efecto nulo. Para el de ingreso medio el efecto es claro, de unos 11 mil dólares. Para el de 60 años con ingreso alto la estimación puntual es la mayor, pero su intervalo es enorme e incluye el cero: hay pocos hogares así y su riqueza varía muchísimo. **Un CATE grande no es lo mismo que un CATE bien estimado.**
+
 ## Ejercicios
 
-::: {.pendiente}
-Por escribir.
+**1. Criterio de corte.** Sean $\hat\tau$ el efecto en el nodo padre y $p_I = n_I/n$. Suponiendo que $\hat\tau = p_I\hat\tau(I) + p_R\hat\tau(R)$, muestra que maximizar la varianza de los efectos entre hojas equivale a maximizar la @eq-corte.
+
+::: {.callout-tip collapse="true" title="Solución"}
+La varianza es $p_I(\hat\tau(I)-\hat\tau)^2 + p_R(\hat\tau(R)-\hat\tau)^2$. Como $\hat\tau(I) - \hat\tau = p_R(\hat\tau(I)-\hat\tau(R))$ y $\hat\tau(R) - \hat\tau = -p_I(\hat\tau(I)-\hat\tau(R))$, queda
+$$
+(p_Ip_R^2 + p_Rp_I^2)\,(\hat\tau(I)-\hat\tau(R))^2 = p_Ip_R\,(\hat\tau(I)-\hat\tau(R))^2 .
+$$
+:::
+
+**2. Más variables, más mentiras (computacional).** Con efecto cero, busca el mayor efecto entre las dos mitades definidas por cada variable. Hazlo con 1, 5, 20 y 80 variables de ruido.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+una <- function(p, n = 400) {                       # efecto verdadero cero; busca la mejor hoja en p variables
+  X <- matrix(rnorm(n * p), n); D <- rbinom(n, 1, .5); Y <- rnorm(n)
+  ef <- function(i) mean(Y[i & D == 1]) - mean(Y[i & D == 0])
+  max(apply(X, 2, function(x) max(ef(x > 0), ef(x <= 0)))) }
+set.seed(110); ps <- c(1, 5, 20, 80)
+print(round(data.frame(p = ps, mayor_efecto_hallado = sapply(ps, function(p) mean(replicate(200, una(p))))), 2), row.names = FALSE)
+```
+
+```{.default .salida}
+  p mayor_efecto_hallado
+  1                 0.08
+  5                 0.16
+ 20                 0.22
+ 80                 0.27
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd
+rng = np.random.default_rng(110)
+def una(p, n=400):                                  # efecto verdadero cero; busca la mejor hoja en p variables
+    X, D, Y = rng.normal(size=(n, p)), rng.binomial(1, .5, n), rng.normal(size=n)
+    ef = lambda i: Y[i & (D == 1)].mean() - Y[i & (D == 0)].mean()
+    return max(max(ef(x > 0), ef(x <= 0)) for x in X.T)
+print(pd.DataFrame([(p, np.mean([una(p) for _ in range(200)])) for p in (1, 5, 20, 80)],
+                   columns=["p", "mayor_efecto_hallado"]).round(2).to_string(index=False))
+```
+
+```{.default .salida}
+ p  mayor_efecto_hallado
+ 1                  0.07
+ 5                  0.14
+20                  0.22
+80                  0.26
+```
+:::
+
+El mayor efecto encontrado crece con el número de variables, aunque ninguna importe. Entre más busca el algoritmo, más necesaria es la honestidad.
+:::
+
+**3. ¿Para qué centrar? (computacional).** Simula una confusión fuerte por $X_1$ y un efecto constante de 1. Compara el bosque causal con y sin residualizar $Y$ y $D$.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(grf)
+una <- function(i, n = 2000) { set.seed(i); X <- matrix(rnorm(n * 6), n); e <- plogis(2 * X[, 1]); D <- rbinom(n, 1, e)
+  Y <- 4 * X[, 1] + D * 1 + rnorm(n)                # efecto constante = 1, mucha confusión por X1
+  a <- predict(causal_forest(X, Y, D, Y.hat = rep(mean(Y), n), W.hat = rep(mean(D), n), num.trees = 1000))$predictions
+  b <- predict(causal_forest(X, Y, D, num.trees = 1000))$predictions
+  c(sin_centrar = mean(a), centrado = mean(b), ecm_sin = sqrt(mean((a - 1)^2)), ecm_centrado = sqrt(mean((b - 1)^2))) }
+print(round(rowMeans(sapply(1:10, una)), 2))
+```
+
+```{.default .salida}
+ sin_centrar     centrado      ecm_sin ecm_centrado
+        2.51         1.01         1.60         0.12
+```
+
+## Python
+
+```python
+from econml.grf import CausalForest
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import cross_val_predict
+from scipy.special import expit
+rf = RandomForestRegressor(200, min_samples_leaf=10, max_features=0.5, n_jobs=-1, random_state=1)
+def una_c(i, n=2000):
+    rng = np.random.default_rng(i); X = rng.normal(size=(n, 6)); D = rng.binomial(1, expit(2 * X[:, 0]))
+    Y = 4 * X[:, 0] + D * 1 + rng.normal(size=n)    # efecto constante = 1, mucha confusión por X1
+    cf = lambda d, y: CausalForest(1000, min_samples_leaf=5, n_jobs=-1, random_state=1).fit(X, d, y).oob_predict(X)[:, 0]
+    a = cf(D - D.mean(), Y - Y.mean()); b = cf(D - cross_val_predict(rf, X, D, cv=5), Y - cross_val_predict(rf, X, Y, cv=5))
+    return a.mean(), b.mean(), np.sqrt(np.mean((a - 1)**2)), np.sqrt(np.mean((b - 1)**2))
+print(pd.Series(np.mean([una_c(i) for i in range(10)], axis=0), ["sin_centrar", "centrado", "ecm_sin", "ecm_centrado"]).round(2).to_string())
+```
+
+```{.default .salida}
+sin_centrar     1.26
+centrado        1.05
+ecm_sin         0.49
+ecm_centrado    0.31
+```
+:::
+
+Sin centrar, parte de la diferencia entre tratados y controles que viene de $X_1$ se cuela como efecto: el promedio debería ser 1 y sale inflado. Con centrado el promedio vuelve a 1 y el error baja. La magnitud del problema cambia entre paquetes, pero la dirección es la misma. Por defecto, `grf` y `CausalForestDML` centran.
+:::
+
+**4. Tamaño mínimo de hoja (computacional).** Vuelve a estimar el bosque del 401(k) con hojas mínimas de 5, 50 y 200. ¿Qué pasa con la dispersión del CATE y con el ATE?
+
+::: {.callout-tip collapse="true" title="Pista"}
+En R cambia `min.node.size`; en Python, `min_samples_leaf`. Hojas más grandes dan un CATE más suave y menos disperso (más sesgo, menos varianza). El ATE casi no debería moverse, porque se calcula con puntajes doblemente robustos.
+:::
+
+**5. Un árbol para contar (computacional).** Resume el bosque con un árbol poco profundo: regresa los puntajes AIPW sobre $X$ con profundidad 2. ¿Qué grupos encuentra? ¿Por qué deberías estimar los efectos de sus hojas en una muestra distinta?
+
+::: {.callout-tip collapse="true" title="Pista"}
+En R, `rpart(puntaje ~ ., data = X, maxdepth = 2)` con `get_scores(cf)`. En Python, `DecisionTreeRegressor(max_depth=2, min_samples_leaf=500)`. Las hojas se eligieron porque se ven distintas en esos datos: usa la mitad para crecer el árbol y la otra para promediar los puntajes por hoja.
 :::
 
 ## Para leer más
 
-::: {.pendiente}
-Por escribir.
-:::
+- @atheyimbens2016 (árboles), @wagerathey2018 (inferencia en bosques) y @atheytw2019 (`grf`).
+- [Documentación de `grf`](https://grf-labs.github.io/grf/), con tutoriales muy buenos.
+- El [capítulo de árboles y bosques causales](https://www.causalmlbook.com/causal-trees-and-forests.html) de @yuksel.

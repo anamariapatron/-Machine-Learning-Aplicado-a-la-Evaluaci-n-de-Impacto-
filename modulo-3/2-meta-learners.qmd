@@ -3,69 +3,517 @@ title: "3.2 Meta-learners"
 ---
 
 ::: {.objetivo}
-**Al final de este tema podrás:** por escribir.
+**Al final de este tema podrás:**
+
+- construir los learners S, T, X, R y DR con cualquier método de ML;
+- anticipar cuándo falla cada uno;
+- compararlos en simulaciones y en datos reales.
 :::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 65 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| Motivación | 5 |
+| S-learner y T-learner | 10 |
+| X-learner | 10 |
+| R-learner y DR-learner | 15 |
+| Comparación y 401(k) | 15 |
+| Ejercicios | 10 |
+:::
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-2.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-2.py)
 
 ## Motivación
 
-::: {.pendiente}
-Por escribir.
-:::
+Queremos aprender $\tau(x) = E[Y(1) - Y(0)\mid X = x]$. En predicción se minimiza $\sum_i (Y_i - \hat f(X_i))^2$. Aquí no podemos minimizar $\sum_i(\tau_i - \hat\tau(X_i))^2$ porque **$\tau_i$ no se observa**.
 
-## S-learner
+Un **meta-learner** es una receta que convierte ese problema en una o varias tareas de predicción normales, que resuelve cualquier método de ML. Cambia la receta, no el algoritmo.
 
-::: {.pendiente}
-Por escribir.
-:::
+| Learner | Idea en una línea | Predicciones que necesita |
+|:--|:--|:--|
+| S | Un modelo con $D$ como una variable más | $E[Y\mid X, D]$ |
+| T | Dos modelos, uno por grupo, y se restan | $\mu_1, \mu_0$ |
+| X | Imputa el efecto a cada quien y lo modela | $\mu_1, \mu_0, e$ |
+| R | Regresa residuo de $Y$ contra residuo de $D$ | $\ell, e$ |
+| DR | Regresa el puntaje AIPW sobre $X$ | $\mu_1, \mu_0, e$ |
 
-## T-learner
-
-::: {.pendiente}
-Por escribir.
-:::
-
-## X-learner
-
-::: {.pendiente}
-Por escribir.
-:::
-
-## R-learner
-
-::: {.pendiente}
-Por escribir.
-:::
-
-## DR-learner
-
-::: {.pendiente}
-Por escribir.
-:::
-
-## Ejemplo en código
+El aprendiz base que usaremos en todos es un bosque:
 
 ::: {.panel-tabset group="lenguaje"}
 ## R
 
 ```r
-# Código en R
+library(ranger)
+bosque <- function(X, y, Xn, w = NULL)              # aprendiz base; cámbialo por el que quieras
+  predict(ranger(x = as.data.frame(X), y = y, num.trees = 300, mtry = ceiling(ncol(X) / 2),
+                 min.node.size = 20, case.weights = w), as.data.frame(Xn))$predictions
 ```
 
 ## Python
 
 ```python
-# Código en Python
+import numpy as np, pandas as pd
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold
+
+def bosque(X, y, Xn, w=None):                       # aprendiz base; cámbialo por el que quieras
+    return RandomForestRegressor(150, max_features=0.5, min_samples_leaf=10, n_jobs=1,
+                                 random_state=1).fit(X, y, sample_weight=w).predict(Xn)
 ```
 :::
 
+## S-learner
+
+"S" de *single*. Entrena $\hat\mu(x, d)$ con el tratamiento como una variable más:
+
+$$
+\hat\tau_S(x) = \hat\mu(x, 1) - \hat\mu(x, 0) .
+$$ {#eq-s}
+
+**Ventaja:** usa todos los datos en un solo modelo. **Problema:** $D$ compite con las demás variables. Si su efecto es pequeño frente al de $X$, el método regularizado casi no la usa y el efecto estimado se encoge **hacia cero**.
+
+## T-learner
+
+"T" de *two*. Un modelo con los tratados y otro con los controles:
+
+$$
+\hat\tau_T(x) = \hat\mu_1(x) - \hat\mu_0(x) .
+$$ {#eq-t}
+
+**Ventaja:** es simple y no encoge hacia cero. **Problema:** cada modelo se regulariza por su cuenta. Sus errores no se cancelan al restar y crean **heterogeneidad que no existe**, sobre todo si un grupo es mucho más pequeño.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+s_learner <- function(Y, D, X, Xn) {
+  XD <- cbind(X, D = D)
+  bosque(XD, Y, cbind(Xn, D = 1)) - bosque(XD, Y, cbind(Xn, D = 0))
+}
+t_learner <- function(Y, D, X, Xn)
+  bosque(X[D == 1, ], Y[D == 1], Xn) - bosque(X[D == 0, ], Y[D == 0], Xn)
+```
+
+## Python
+
+```python
+con = lambda X, d: np.column_stack([X, np.full(len(X), d) if np.isscalar(d) else d])
+
+def s_learner(Y, D, X, Xn):
+    m = RandomForestRegressor(150, max_features=0.5, min_samples_leaf=10, random_state=1).fit(con(X, D), Y)
+    return m.predict(con(Xn, 1)) - m.predict(con(Xn, 0))
+
+def t_learner(Y, D, X, Xn):
+    return bosque(X[D == 1], Y[D == 1], Xn) - bosque(X[D == 0], Y[D == 0], Xn)
+```
+:::
+
+## X-learner
+
+Künzel y coautores [-@kunzel2019] lo proponen para grupos **desbalanceados**.
+
+![Con 14 tratados, el modelo de los tratados es burdo. El T-learner hereda ese error; el X-learner aprovecha los 160 controles. El efecto verdadero es constante.](../imagenes/t-vs-x.png){#fig-t-x}
+
+1. Estima $\hat\mu_1$ y $\hat\mu_0$, como en el T-learner.
+2. Imputa un efecto a cada persona con el modelo del **otro** grupo:
+$$
+\tilde\tau^1_i = Y_i - \hat\mu_0(X_i) \;\;(D_i = 1),
+\qquad
+\tilde\tau^0_i = \hat\mu_1(X_i) - Y_i \;\;(D_i = 0).
+$$
+3. Modela esos efectos: $\hat\tau_1(x)$ con los tratados y $\hat\tau_0(x)$ con los controles.
+4. Combina con la propensión:
+$$
+\hat\tau_X(x) = \hat e(x)\,\hat\tau_0(x) + (1-\hat e(x))\,\hat\tau_1(x) .
+$$ {#eq-x}
+
+Con pocos tratados $\hat e$ es pequeña y manda $\hat\tau_1$. Ese es el bueno: se calcula con $\hat\mu_0$, que se estimó con muchísimos controles.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+x_learner <- function(Y, D, X, Xn) {
+  X1 <- X[D == 1, ]; X0 <- X[D == 0, ]
+  d1 <- Y[D == 1] - bosque(X0, Y[D == 0], X1)      # efecto imputado a los tratados
+  d0 <- bosque(X1, Y[D == 1], X0) - Y[D == 0]      # efecto imputado a los controles
+  e  <- bosque(X, D, Xn)
+  e * bosque(X0, d0, Xn) + (1 - e) * bosque(X1, d1, Xn)
+}
+```
+
+## Python
+
+```python
+def x_learner(Y, D, X, Xn):
+    X1, X0 = X[D == 1], X[D == 0]
+    d1 = Y[D == 1] - bosque(X0, Y[D == 0], X1)      # efecto imputado a los tratados
+    d0 = bosque(X1, Y[D == 1], X0) - Y[D == 0]      # efecto imputado a los controles
+    e = bosque(X, D, Xn)
+    return e * bosque(X0, d0, Xn) + (1 - e) * bosque(X1, d1, Xn)
+```
+:::
+
+## R-learner
+
+Viene de la descomposición de Robinson que usaste en 2.2, dejando que el efecto varíe:
+
+$$
+Y - \ell(X) = \tau(X)\,(D - e(X)) + \varepsilon .
+$$
+
+Nie y Wager [-@nie2021] definen una función de pérdida para el CATE:
+
+$$
+\hat\tau_R = \arg\min_{\tau}\; \frac1n\sum_i \Big[\big(Y_i - \hat\ell(X_i)\big) - \tau(X_i)\big(D_i - \hat e(X_i)\big)\Big]^2 + \text{penalidad}(\tau) .
+$$ {#eq-r}
+
+Sacando $(D_i - \hat e_i)^2$ como factor, es una **regresión ponderada**: la variable dependiente es $\frac{Y_i - \hat\ell_i}{D_i - \hat e_i}$ y el peso $(D_i - \hat e_i)^2$. Cualquier método que acepte pesos sirve.
+
+## DR-learner
+
+Regresa el puntaje AIPW (@eq-puntaje) sobre $X$:
+
+$$
+\hat\tau_{DR}(x) = \hat E\big[\hat\Gamma_i \mid X_i = x\big] .
+$$ {#eq-dr}
+
+Kennedy [-@kennedy2023] muestra que su error es el que tendría si conociéramos $\mu$ y $e$, más un **producto** de los errores de ambas. Es la misma lógica de 2.3, ahora para una función.
+
+R y DR usan cross-fitting para las piezas auxiliares:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+nuisance <- function(Y, D, X, K = 5) {              # cross-fitting de todas las piezas
+  f <- sample(rep(1:K, length.out = length(Y))); l <- e <- m1 <- m0 <- numeric(length(Y))
+  for (k in 1:K) { te <- f == k; tr <- !te
+    l[te]  <- bosque(X[tr, ], Y[tr], X[te, ]);  e[te] <- bosque(X[tr, ], D[tr], X[te, ])
+    m1[te] <- bosque(X[tr & D == 1, ], Y[tr & D == 1], X[te, ])
+    m0[te] <- bosque(X[tr & D == 0, ], Y[tr & D == 0], X[te, ]) }
+  list(l = l, e = pmin(pmax(e, 0.02), 0.98), m1 = m1, m0 = m0)
+}
+r_learner <- function(Y, D, X, Xn, h = nuisance(Y, D, X)) {
+  rD <- D - h$e; bosque(X, (Y - h$l) / rD, Xn, w = rD^2)          # mínimos cuadrados ponderados
+}
+dr_learner <- function(Y, D, X, Xn, h = nuisance(Y, D, X)) {
+  G <- h$m1 - h$m0 + D * (Y - h$m1) / h$e - (1 - D) * (Y - h$m0) / (1 - h$e)
+  bosque(X, G, Xn)
+}
+```
+
+## Python
+
+```python
+def nuisance(Y, D, X, K=5):                         # cross-fitting de todas las piezas
+    l, e, m1, m0 = np.zeros((4, len(Y)))
+    for tr, te in KFold(K, shuffle=True, random_state=0).split(X):
+        t1, t0 = tr[D[tr] == 1], tr[D[tr] == 0]
+        l[te], e[te] = bosque(X[tr], Y[tr], X[te]), bosque(X[tr], D[tr], X[te])
+        m1[te], m0[te] = bosque(X[t1], Y[t1], X[te]), bosque(X[t0], Y[t0], X[te])
+    return l, np.clip(e, 0.02, 0.98), m1, m0
+
+def r_learner(Y, D, X, Xn, h=None):
+    l, e, _, _ = h or nuisance(Y, D, X); rD = D - e
+    return bosque(X, (Y - l) / rD, Xn, w=rD**2)     # mínimos cuadrados ponderados
+
+def dr_learner(Y, D, X, Xn, h=None):
+    _, e, m1, m0 = h or nuisance(Y, D, X)
+    G = m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)
+    return bosque(X, G, Xn)
+```
+:::
+
+::: {.callout-tip title="R o DR"}
+El R-learner da menos peso a quienes tienen propensión extrema, y por eso es más estable con poco traslape. El DR-learner apunta directo al CATE sin esa ponderación, pero sufre si $\hat e$ se acerca a 0 o a 1.
+:::
+
+## La carrera
+
+Cuatro mundos con la misma receta base. En cada uno sabemos el CATE verdadero y medimos la raíz del error cuadrático medio en datos nuevos:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(parallel)
+mundos <- list(
+  `A. Efecto simple, base compleja` = list(e = function(X) 0.5 + 0 * X[, 1],
+    mu0 = function(X) 3 * sin(2 * X[, 1]) + 2 * abs(X[, 2]), tau = function(X) 0.5 + 0 * X[, 1]),
+  `B. Pocos tratados` = list(e = function(X) 0.08 + 0 * X[, 1],
+    mu0 = function(X) 3 * sin(2 * X[, 1]) + 2 * abs(X[, 2]), tau = function(X) 1 + X[, 1]),
+  `C. Confusión fuerte` = list(e = function(X) plogis(2 * sin(2 * X[, 1])),
+    mu0 = function(X) 3 * sin(2 * X[, 1]) + X[, 2], tau = function(X) 1 + 0.5 * X[, 3]),
+  `D. Superficies distintas` = list(e = function(X) 0.5 + 0 * X[, 1],
+    mu0 = function(X) 2 * X[, 1], tau = function(X) 3 * sin(2 * X[, 2]) - 2 * X[, 1]))
+una <- function(i, M, n = 2000) {
+  set.seed(i); f <- function(n) matrix(rnorm(n * 6), n, dimnames = list(NULL, paste0("x", 1:6)))
+  X <- f(n); Xn <- f(1000); D <- rbinom(n, 1, M$e(X))
+  Y <- M$mu0(X) + D * M$tau(X) + rnorm(n); h <- nuisance(Y, D, X)
+  ecm <- function(t) mean((t - M$tau(Xn))^2)
+  c(S = ecm(s_learner(Y, D, X, Xn)), T = ecm(t_learner(Y, D, X, Xn)), X = ecm(x_learner(Y, D, X, Xn)),
+    R = ecm(r_learner(Y, D, X, Xn, h)), DR = ecm(dr_learner(Y, D, X, Xn, h)))
+}
+cat("Raíz del error cuadrático medio del CATE (menos es mejor)\n")
+print(round(t(sapply(mundos, function(M)
+  sqrt(rowMeans(simplify2array(mclapply(1:40, una, M = M, mc.cores = detectCores())))))), 2))
+```
+
+```{.default .salida}
+Raíz del error cuadrático medio del CATE (menos es mejor)
+                                   S    T    X    R   DR
+A. Efecto simple, base compleja 0.34 0.48 0.27 0.47 0.52
+B. Pocos tratados               0.70 0.96 0.42 1.42 1.73
+C. Confusión fuerte             0.57 0.80 0.35 0.65 0.82
+D. Superficies distintas        0.64 0.53 0.72 0.69 0.69
+```
+
+## Python
+
+```python
+from joblib import Parallel, delayed
+from scipy.special import expit
+cte = lambda c: (lambda X: np.full(len(X), c))
+base = lambda X: 3 * np.sin(2 * X[:, 0]) + 2 * np.abs(X[:, 1])
+mundos = {                                          # propensión, mu0, tau
+    "A. Efecto simple, base compleja": (cte(0.5), base, cte(0.5)),
+    "B. Pocos tratados": (cte(0.08), base, lambda X: 1 + X[:, 0]),
+    "C. Confusión fuerte": (lambda X: expit(2 * np.sin(2 * X[:, 0])),
+                            lambda X: 3 * np.sin(2 * X[:, 0]) + X[:, 1], lambda X: 1 + 0.5 * X[:, 2]),
+    "D. Superficies distintas": (cte(0.5), lambda X: 2 * X[:, 0], lambda X: 3 * np.sin(2 * X[:, 1]) - 2 * X[:, 0])}
+
+def una(i, M, n=2000):
+    e, mu0, tau = mundos[M]; rng = np.random.default_rng(i)
+    X, Xn = rng.normal(size=(n, 6)), rng.normal(size=(1000, 6))
+    D = rng.binomial(1, e(X)); Y = mu0(X) + D * tau(X) + rng.normal(size=n); h = nuisance(Y, D, X)
+    return [np.mean((t - tau(Xn))**2) for t in (s_learner(Y, D, X, Xn), t_learner(Y, D, X, Xn),
+            x_learner(Y, D, X, Xn), r_learner(Y, D, X, Xn, h), dr_learner(Y, D, X, Xn, h))]
+
+print("Raíz del error cuadrático medio del CATE (menos es mejor)")
+print(pd.DataFrame({M: np.sqrt(np.mean(Parallel(n_jobs=-1)(delayed(una)(i, M) for i in range(25)), axis=0))
+                    for M in mundos}, index=["S", "T", "X", "R", "DR"]).T.round(2))
+```
+
+```{.default .salida}
+Raíz del error cuadrático medio del CATE (menos es mejor)
+                                    S     T     X     R    DR
+A. Efecto simple, base compleja  0.29  0.42  0.24  0.38  0.43
+B. Pocos tratados                0.83  1.10  0.42  0.51  1.17
+C. Confusión fuerte              0.74  0.97  0.40  0.52  0.62
+D. Superficies distintas         1.02  0.63  0.92  0.69  0.68
+```
+:::
+
+No hay un ganador universal, y cada resultado tiene su explicación:
+
+- **A. Efecto constante, base compleja.** Ganan X y S. El T-learner inventa heterogeneidad porque los errores de sus dos modelos no se cancelan.
+- **B. Solo 8% tratados.** Gana X con claridad: para eso se diseñó. T sufre porque su modelo de tratados es muy pobre, y DR porque divide por propensiones cercanas a 0.08.
+- **C. Confusión fuerte.** De nuevo X. R le gana a T porque corrige la confusión de forma explícita. DR también lo hace en Python, y en R empata con T.
+- **D. Superficies distintas en cada grupo.** Gana T, el único que no asume que $\mu_1$ y $\mu_0$ se parecen. Aquí la imputación cruzada de X no ayuda.
+
+R y Python coinciden en el ganador de los cuatro mundos. Donde más difieren es en el R-learner con pocos tratados, que resulta muy sensible a cómo se calibra el bosque. Estos resultados dependen además del aprendiz base y de $n$: son una guía, no una ley.
+
+::: {.callout-tip title="Para clase"}
+Esta simulación es la más lenta del curso. Baja las repeticiones a 5 y corre un solo mundo por grupo de estudiantes.
+:::
+
+## Aplicación: 401(k)
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+k <- read.csv(paste0(url, "pension401k.csv"))
+Y <- k$net_tfa; D <- k$e401
+X <- as.matrix(k[, c("age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown")])
+set.seed(50); h <- nuisance(Y, D, X)
+cate <- data.frame(S = s_learner(Y, D, X, X), T = t_learner(Y, D, X, X), X = x_learner(Y, D, X, X),
+                   R = r_learner(Y, D, X, X, h), DR = dr_learner(Y, D, X, X, h))
+print(round(sapply(cate, function(t) c(media = mean(t), desv_est = sd(t), p10 = quantile(t, .1, names = FALSE),
+                                       p90 = quantile(t, .9, names = FALSE)))))
+cat("Correlación entre métodos:\n"); print(round(cor(cate), 2))
+```
+
+```{.default .salida}
+             S     T     X     R    DR
+media     7379  8177  8434  7897  8270
+desv_est 10672 23545 18027 45248 42510
+p10      -1115 -2603  -718 -8671 -9180
+p90      19097 24559 21940 30792 32045
+Correlación entre métodos:
+      S    T    X    R   DR
+S  1.00 0.78 0.62 0.58 0.59
+T  0.78 1.00 0.82 0.85 0.83
+X  0.62 0.82 1.00 0.83 0.83
+R  0.58 0.85 0.83 1.00 0.94
+DR 0.59 0.83 0.83 0.94 1.00
+```
+
+## Python
+
+```python
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+k = pd.read_csv(url + "pension401k.csv")
+Y, D = k.net_tfa.to_numpy(float), k.e401.to_numpy()
+X = k[["age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown"]].to_numpy(float)
+h = nuisance(Y, D, X)
+cate = pd.DataFrame(dict(S=s_learner(Y, D, X, X), T=t_learner(Y, D, X, X), X=x_learner(Y, D, X, X),
+                         R=r_learner(Y, D, X, X, h), DR=dr_learner(Y, D, X, X, h)))
+print(cate.agg(["mean", "std", lambda t: t.quantile(.1), lambda t: t.quantile(.9)])
+          .set_axis(["media", "desv_est", "p10", "p90"]).round(0).astype(int))
+print("Correlación entre métodos:"); print(cate.corr().round(2))
+```
+
+```{.default .salida}
+              S      T      X      R     DR
+media      6876   7894   7912   7822   7730
+desv_est   7477  13150   9620  16943  17623
+p10        -147   -710    249  -2201  -3315
+p90       16296  21216  19542  23589  24108
+Correlación entre métodos:
+       S     T     X     R    DR
+S   1.00  0.81  0.81  0.66  0.62
+T   0.81  1.00  0.86  0.72  0.72
+X   0.81  0.86  1.00  0.73  0.72
+R   0.66  0.72  0.73  1.00  0.93
+DR  0.62  0.72  0.72  0.93  1.00
+```
+:::
+
+Los cinco coinciden en el **promedio**, entre 7 y 8 mil dólares, y discrepan en la **dispersión**: la de R y DR es entre dos y cuatro veces la de S. Aun así ordenan a las personas de forma parecida, con correlaciones entre 0.6 y 0.9.
+
+Moraleja: el promedio es robusto, el efecto de cada persona no lo es. ¿Cuál de estas dispersiones es la verdadera? Mirando estas tablas no se puede saber. Se responde en 3.4.
+
 ## Ejercicios
 
-::: {.pendiente}
-Por escribir.
+**1. El S-learner encoge (computacional).** Simula un experimento donde $X$ explica mucho de $Y$ y el efecto es constante. Varía el efecto entre 0.25 y 4 y grafica el estimado contra el verdadero.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(109); n <- 1000
+una <- function(theta) { X <- matrix(rnorm(n * 10), n, dimnames = list(NULL, paste0("x", 1:10))); D <- rbinom(n, 1, .5)
+  Y <- 3 * X[, 1] + 2 * X[, 2] + theta * D + rnorm(n); XD <- cbind(X, D = D)
+  m <- ranger(x = as.data.frame(XD), y = Y, num.trees = 300, min.node.size = 20)
+  mean(predict(m, as.data.frame(cbind(X, D = 1)))$predictions - predict(m, as.data.frame(cbind(X, D = 0)))$predictions) }
+th <- c(0.25, 0.5, 1, 2, 4)
+print(round(data.frame(efecto_verdadero = th, s_learner = sapply(th, function(t) mean(replicate(10, una(t))))), 2), row.names = FALSE)
+```
+
+```{.default .salida}
+ efecto_verdadero s_learner
+             0.25      0.04
+             0.50      0.17
+             1.00      0.47
+             2.00      1.47
+             4.00      3.40
+```
+
+## Python
+
+```python
+rng = np.random.default_rng(109); n = 1000
+def una_s(theta):
+    X, D = rng.normal(size=(n, 10)), rng.binomial(1, .5, n); Y = 3 * X[:, 0] + 2 * X[:, 1] + theta * D + rng.normal(size=n)
+    m = RandomForestRegressor(200, max_features=1/3, min_samples_leaf=10, n_jobs=-1, random_state=1).fit(np.column_stack([X, D]), Y)
+    return np.mean(m.predict(np.column_stack([X, np.ones(n)])) - m.predict(np.column_stack([X, np.zeros(n)])))
+print(pd.DataFrame([(t, np.mean([una_s(t) for _ in range(10)])) for t in (0.25, 0.5, 1, 2, 4)],
+                   columns=["efecto_verdadero", "s_learner"]).round(2).to_string(index=False))
+```
+
+```{.default .salida}
+ efecto_verdadero  s_learner
+             0.25       0.04
+             0.50       0.11
+             1.00       0.45
+             2.00       1.31
+             4.00       3.05
+```
+:::
+
+El estimado siempre queda por debajo del verdadero, y la proporción que se pierde es mayor cuando el efecto es pequeño: el bosque casi no usa $D$ para cortar.
+:::
+
+**2. El aprendiz base importa (computacional).** Compara un T-learner con bosque y uno con lasso en dos casos: un CATE lineal y uno en forma de escalón.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(ranger); library(glmnet)
+rf <- function(X, y, Xn) predict(ranger(x = as.data.frame(X), y = y, num.trees = 300, mtry = 3, min.node.size = 20), as.data.frame(Xn))$predictions
+la <- function(X, y, Xn) drop(predict(cv.glmnet(X, y), Xn, s = "lambda.min"))
+una <- function(i, n = 1000) { set.seed(i); nm <- list(NULL, paste0("x", 1:6))
+  X <- matrix(rnorm(n * 6), n, dimnames = nm); Xn <- matrix(rnorm(1000 * 6), 1000, dimnames = nm)
+  D <- rbinom(n, 1, .5); t1 <- function(X) 1 + X[, 1]; t2 <- function(X) 2 * (X[, 1] > 0)
+  ec <- function(tau, m) { Y <- X[, 2] + D * tau(X) + rnorm(n)
+    sqrt(mean((m(X[D == 1, ], Y[D == 1], Xn) - m(X[D == 0, ], Y[D == 0], Xn) - tau(Xn))^2)) }
+  c(ec(t1, rf), ec(t1, la), ec(t2, rf), ec(t2, la)) }
+r <- rowMeans(sapply(1:30, una))
+print(round(matrix(r, 2, dimnames = list(c("T-learner con bosque", "T-learner con lasso"), c("tau lineal", "tau escalón"))), 2))
+```
+
+```{.default .salida}
+                     tau lineal tau escalón
+T-learner con bosque       0.44        0.41
+T-learner con lasso        0.13        0.62
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd
+from joblib import Parallel, delayed
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.linear_model import LassoCV
+rf = lambda X, y, Xn: RandomForestRegressor(200, max_features=0.5, min_samples_leaf=10, random_state=1).fit(X, y).predict(Xn)
+la = lambda X, y, Xn: LassoCV(cv=5).fit(X, y).predict(Xn)
+def una(i, n=1000):
+    rng = np.random.default_rng(i); X, Xn, D = rng.normal(size=(n, 6)), rng.normal(size=(1000, 6)), rng.binomial(1, .5, n)
+    out = []
+    for tau in (lambda X: 1 + X[:, 0], lambda X: 2.0 * (X[:, 0] > 0)):
+        Y = X[:, 1] + D * tau(X) + rng.normal(size=n)
+        out.append([np.sqrt(np.mean((m(X[D == 1], Y[D == 1], Xn) - m(X[D == 0], Y[D == 0], Xn) - tau(Xn))**2)) for m in (rf, la)])
+    return np.array(out).T
+print(pd.DataFrame(np.mean(Parallel(n_jobs=-1)(delayed(una)(i) for i in range(30)), axis=0),
+                   index=["T-learner con bosque", "T-learner con lasso"], columns=["tau lineal", "tau escalón"]).round(2))
+```
+
+```{.default .salida}
+                      tau lineal  tau escalón
+T-learner con bosque        0.42         0.33
+T-learner con lasso         0.13         0.62
+```
+:::
+
+Con un CATE lineal gana el lasso y por mucho: su forma es la correcta. Con un escalón gana el bosque, que corta donde hay que cortar. El meta-learner no compensa un aprendiz mal escogido para la forma del problema.
+:::
+
+**3. R-learner como regresión ponderada.** Muestra que la pérdida de la @eq-r es igual a $\frac1n\sum_i w_i\,(\tilde\Gamma_i - \tau(X_i))^2$ e identifica $w_i$ y $\tilde\Gamma_i$.
+
+::: {.callout-tip collapse="true" title="Solución"}
+Llama $\tilde Y_i = Y_i - \hat\ell_i$ y $\tilde D_i = D_i - \hat e_i$. Entonces $[\tilde Y_i - \tau(X_i)\tilde D_i]^2 = \tilde D_i^2\,[\tilde Y_i/\tilde D_i - \tau(X_i)]^2$. Así que $w_i = \tilde D_i^2$ y $\tilde\Gamma_i = \tilde Y_i/\tilde D_i$. Si $\tau$ es constante, el mínimo es $\sum\tilde D_i\tilde Y_i/\sum\tilde D_i^2$: exactamente el DML de 2.2.
+:::
+
+**4. Los pesos del X-learner.** ¿Por qué la @eq-x pone $\hat e(x)$ sobre $\hat\tau_0$ y no sobre $\hat\tau_1$? Piensa en el caso $\hat e(x) \approx 0.05$.
+
+::: {.callout-tip collapse="true" title="Solución"}
+Si solo se trata al 5%, $\hat\mu_1$ es imprecisa y $\hat\mu_0$ es buena. $\hat\tau_0$ se construye con $\hat\mu_1$, así que hereda su imprecisión y debe pesar poco: $0.05$. $\hat\tau_1$ se construye con $\hat\mu_0$ y pesa $0.95$.
+:::
+
+**5. Tu propio mundo (computacional).** Agrega a `mundos` un quinto caso donde creas que gana el S-learner y otro donde pierda por mucho. Verifica.
+
+::: {.callout-tip collapse="true" title="Pista"}
+El S-learner gana cuando $\tau(x)$ es cero o casi cero para todos: encoger hacia cero es correcto. Pierde cuando el efecto es moderado y $X$ explica casi toda la variación de $Y$.
 :::
 
 ## Para leer más
 
-::: {.pendiente}
-Por escribir.
-:::
+- @kunzel2019 (S, T y X), @nie2021 (R) y @kennedy2023 (DR).
+- El [capítulo de meta-learners](https://www.causalmlbook.com/meta-learners-for-treatment-effects.html) de @yuksel.
+- [EconML](https://econml.azurewebsites.net), que trae todos estos learners en Python con intervalos de confianza.
