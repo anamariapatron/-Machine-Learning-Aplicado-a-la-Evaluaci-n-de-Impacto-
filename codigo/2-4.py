@@ -105,6 +105,49 @@ for t1, t0, tipo in [(2004, 2003, "placebo"), (2005, 2004, "placebo"), (2006, 20
                                     *did_dr(dY, G, X, K=10, semilla=32, modelo=cubico))
 print(pd.DataFrame(filas, index=["did_simple", "att", "se"]).T.round(3))
 
+# %% pesos
+# ¿Qué pondera la regresión con efectos fijos (TWFE)? Pesos de cada condado-año tratado
+p = pd.read_csv(url + "salario_minimo.csv").rename(columns={"first.treat": "g"}); p["tr"] = ((p.g > 0) & (p.year >= p.g)).astype(float)
+
+def pesos(d):
+    r = d.tr - d.groupby("countyreal").tr.transform("mean") - d.groupby("year").tr.transform("mean") + d.tr.mean()
+    w = (r / r[d.tr == 1].sum())[d.tr == 1]
+    return {"twfe": (r * d.lemp).sum() / (r * d.tr).sum(), "negativos_pct": 100 * (w < 0).mean(), "suma_negativos": w[w < 0].sum()}
+
+print(pd.DataFrame({"con_nunca_tratados": pesos(p), "solo_alguna_vez_tratados": pesos(p[p.g > 0])}).T.round(3).to_string())
+
+# %% escalonado
+a = p.pivot(index=["countyreal", "lpop", "g"], columns="year", values="lemp").reset_index()
+g_, n = a.g.to_numpy(), len(a)
+
+def att_gt(g, t):                                  # grupo g en el año t contra los nunca tratados
+    b = g - 1 if t >= g else t - 1                 # base: último año sin tratar (o el año anterior, en placebos)
+    i = np.isin(g_, [0, g]); G = (g_[i] == g).astype(float); X = a.loc[i, ["lpop"]].to_numpy()
+    dY = (a[t] - a[b]).to_numpy()[i]
+    mu0 = cruzar(dY, X, 34, 10, filas=G == 0, modelo=cubico); e = np.clip(cruzar(G, X, 34, 10, modelo=cubico), 0.01, 0.95)
+    w1 = G / G.mean(); w0 = e * (1 - G) / (1 - e); w0 = w0 / w0.mean(); r = dY - mu0; att = np.mean((w1 - w0) * r)
+    psi = np.zeros(n); psi[i] = n / i.sum() * (w1 * (r - np.mean(w1 * r)) - w0 * (r - np.mean(w0 * r)))
+    return att, psi                                # psi: contribución de cada condado, para sumar varianzas
+
+R_ = [(g, t - g, *att_gt(g, t)) for g in (2004, 2006, 2007) for t in range(2004, 2008)]
+
+def agrega(L):                                     # pesa por tamaño del grupo
+    w = np.array([(g_ == x[0]).sum() for x in L], float); w /= w.sum()
+    return sum(wi * x[2] for wi, x in zip(w, L)), np.std(sum(wi * x[3] for wi, x in zip(w, L)), ddof=1) / np.sqrt(n)
+
+ev = pd.DataFrame([agrega([x for x in R_ if x[1] == k]) for k in range(-3, 4)], index=[f"e = {k}" for k in range(-3, 4)], columns=["efecto", "se"])
+ev["ic_inf"], ev["ic_sup"] = ev.efecto - 1.96 * ev.se, ev.efecto + 1.96 * ev.se
+print(ev.round(3))
+print("Promedio de todos los efectos posteriores:", *np.round(agrega([x for x in R_ if x[1] >= 0]), 3))
+
+# %% evento
+import matplotlib.pyplot as plt
+fig, ax = plt.subplots(figsize=(7, 3.8)); x = np.arange(-3, 4); col = np.where(x < 0, "#7b8f8d", "#0f6b66")
+ax.axhline(0, color="black", lw=0.8); ax.axvline(-0.5, color="#d98a00", ls="--")
+ax.vlines(x, ev.ic_inf, ev.ic_sup, color=col, lw=2.5); ax.scatter(x, ev.efecto, color=col, s=45, zorder=3)
+ax.set_xlabel("Años desde el aumento del salario mínimo"); ax.set_ylabel("Efecto sobre log(empleo juvenil)"); ax.set_xticks(x)
+plt.show()
+
 # %% rd
 from rdrobust import rdrobust
 s = pd.read_csv(url + "senado.csv")

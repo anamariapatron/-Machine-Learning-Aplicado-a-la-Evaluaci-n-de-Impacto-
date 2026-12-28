@@ -71,7 +71,7 @@ Alta dimensionalidad y regularización · Double/Debiased Machine Learning (DML)
 ::: {.cuerpo}
 ### [Comprendiendo para quiénes funcionan las intervenciones](modulo-3/index.qmd)
 
-ATE vs. CATE · Meta-learners · Causal Tree y Causal Forest · Validación e interpretación de heterogeneidad · Taller: transferencias condicionadas
+ATE vs. CATE · Meta-learners · Causal Tree y Causal Forest · Validación e interpretación de heterogeneidad · Un experimento real: Job Corps · Taller
 
 [Ana María Patrón Piñerez]{.quien}
 :::

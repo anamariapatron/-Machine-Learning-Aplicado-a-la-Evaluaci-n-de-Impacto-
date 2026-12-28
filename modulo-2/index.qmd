@@ -30,7 +30,7 @@ Necesitas regresión lineal, resultados potenciales y nociones de variables inst
 ## R
 
 ```r
-install.packages(c("glmnet", "hdm", "ranger", "rdrobust", "sandwich"))
+install.packages(c("glmnet", "hdm", "ranger", "rdrobust", "sandwich", "gbm"))
 ```
 
 ## Python

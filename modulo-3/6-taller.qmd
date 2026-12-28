@@ -1,5 +1,5 @@
 ---
-title: "3.5 Taller: transferencias condicionadas"
+title: "3.6 Taller: transferencias condicionadas"
 ---
 
 ::: {.objetivo}
@@ -21,7 +21,7 @@ title: "3.5 Taller: transferencias condicionadas"
 
 Es trabajo en grupos de dos o tres personas y no cuenta dentro de las 4 horas del módulo.
 
-Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-5.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-5.py)
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-6.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-6.py)
 
 ## Motivación
 

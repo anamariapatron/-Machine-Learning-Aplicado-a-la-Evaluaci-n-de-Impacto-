@@ -34,6 +34,14 @@ f, a = plt.subplots(figsize=(6.4, 3.4)); a.set_xlim(0, 6.4); a.set_ylim(0, 3.4);
 for x, y, t, c in ((3.2, 2.7, "X₁", A), (1, .8, "D", V), (5.4, .8, "Y", V)): a.add_patch(Circle((x, y), .42, fc=c, ec="none")); a.text(x, y, t, color="white", ha="center", va="center", weight="bold", fontsize=14)
 flecha(a, (2.85, 2.45), (1.33, 1.1), A, lw=6); flecha(a, (3.55, 2.45), (5.07, 1.1), A, lw=1.6); flecha(a, (1.45, .8), (4.95, .8), V, lw=2.4)
 a.text(1.75, 2.1, "fuerte", color=A, ha="right", weight="bold"); a.text(4.55, 2.1, "débil: el lasso\nde Y no la ve", color=A, weight="bold"); a.text(3.2, .45, "θ", ha="center", fontsize=14); guarda(f, "doble-seleccion")
+# 2.1 árbol y bosque
+from sklearn.tree import DecisionTreeRegressor
+rng = np.random.default_rng(4); fv = lambda x: np.sin(2*x) + .5*x; x = rng.uniform(0, 5, (200, 1)); y = fv(x[:, 0]) + rng.normal(0, .5, 200); u = np.linspace(0, 5, 600)[:, None]
+bos = np.mean([DecisionTreeRegressor(min_samples_leaf=5, random_state=i).fit(x[(b := rng.integers(0, 200, 200))], y[b]).predict(u) for i in range(300)], 0)
+f, ax = plt.subplots(1, 3, figsize=(10.5, 3.3), sharey=True)
+for a, p_, t, c in zip(ax, (DecisionTreeRegressor(max_depth=1).fit(x, y).predict(u), DecisionTreeRegressor(max_depth=15).fit(x, y).predict(u), bos), ("Árbol con 1 pregunta", "Árbol muy profundo", "Bosque: promedio de 300"), (A, T, V)):
+    a.scatter(x, y, s=8, color=G, alpha=.5); a.plot(u, fv(u), color=C, ls=":", lw=1.6); a.plot(u, p_, color=c, lw=2); a.set_title(t); a.set_xticks([]); a.set_yticks([])
+f.tight_layout(); guarda(f, "arbol-bosque")
 # 2.2 residualizar
 rng = np.random.default_rng(3); n = 260; x = rng.uniform(-2, 2, n); D = np.sin(1.4*x)*1.4 + rng.normal(0, .5, n); Y = .5*D + 2*np.sin(1.4*x) + rng.normal(0, .5, n); u = np.linspace(-2, 2, 200)
 f, ax = plt.subplots(1, 3, figsize=(10.5, 3.5)); g = np.linspace(-3, 3, 2)
@@ -100,3 +108,10 @@ for _ in range(400):
 f, a = plt.subplots(figsize=(6.2, 4.2)); a.scatter(*P.T, s=8+w/w.max()*420, color=V, alpha=.45, lw=0); a.plot(*q, "*", color=T, ms=20); a.text(q[0]+.03, q[1]+.04, "x", color=T, weight="bold", fontsize=15); a.set_xlabel("X₁ (cambia mucho el efecto)"); a.set_ylabel("X₂ (casi no lo cambia)"); a.set_xticks([]); a.set_yticks([]); guarda(f, "pesos-bosque")
 # 3.4 TOC
 q = np.linspace(.01, 1, 200); f, a = plt.subplots(figsize=(6.8, 3.8)); y = 1.6*(1-q)**1.1; a.fill_between(q, 0, y, color="#dceeeb"); a.plot(q, y, color=V, lw=2.8); a.axhline(0, color=T, lw=2.4); a.text(.33, 1.25, "Buena regla de prioridad", color=V, weight="bold"); a.text(.18, .38, "área = AUTOC", color=V); a.text(.98, -.16, "Regla al azar", color=T, weight="bold", ha="right"); a.set_ylim(-.3, 1.75); a.set_xlabel("Fracción tratada q (primero los de mayor prioridad)"); a.set_ylabel("TOC(q): ganancia\nsobre el efecto promedio"); guarda(f, "toc")
+# 3.5 Job Corps en el tiempo
+import statsmodels.api as sm
+j = pd.read_csv("datos/job_corps.csv"); Z = sm.add_constant(np.column_stack([j.assignment, j.iloc[:, 7:]]))
+r = np.array([(m.params[1], m.bse[1]) for m in (sm.OLS(j[v].to_numpy(), Z).fit(cov_type="HC1") for v in ("earnq4", "earny2", "earny3", "earny4"))])
+f, a = plt.subplots(figsize=(7, 3.6)); x = np.arange(4); c = [T, G, V, V]; a.axhline(0, color=C, lw=.8); a.plot(x, r[:, 0], color=G, lw=1.4, ls=":")
+a.vlines(x, r[:, 0]-1.96*r[:, 1], r[:, 0]+1.96*r[:, 1], color=c, lw=3); a.scatter(x, r[:, 0], color=c, s=60, zorder=3); a.set_xticks(x, ["Trimestre 4", "Año 2", "Año 3", "Año 4"]); a.set_xlim(-.4, 3.4)
+a.set_ylabel("Dólares por semana"); a.text(.12, -17, "estudian,\nno trabajan", color=T, weight="bold"); a.text(2.88, 21, "rinde la\nformación", color=V, weight="bold", ha="right"); guarda(f, "job-corps-tiempo")

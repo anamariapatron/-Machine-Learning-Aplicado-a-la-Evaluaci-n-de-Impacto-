@@ -75,6 +75,12 @@ print(round(sapply(cate, function(t) c(media = mean(t), desv_est = sd(t), p10 = 
                                        p90 = quantile(t, .9, names = FALSE)))))
 cat("Correlación entre métodos:\n"); print(round(cor(cate), 2))
 
+# %% graf
+colores <- c(S = "#7b8f8d", T = "#d98a00", X = "#0f6b66", R = "#c2452d", DR = "#5b4b9a")
+plot(NULL, xlim = c(-20, 50), ylim = c(0, 0.09), xlab = "CATE estimado (miles de dólares)", ylab = "Densidad")
+for (l in names(cate)) lines(density(cate[[l]] / 1000, bw = 1.5, from = -20, to = 50), col = colores[l], lwd = 2)
+abline(v = 0, lty = 3); legend("topright", names(cate), col = colores, lwd = 2, bty = "n")
+
 # ----------------------------------------------------------------------
 # SOLUCIONES DE LOS EJERCICIOS (cada una parte de cero)
 # ----------------------------------------------------------------------

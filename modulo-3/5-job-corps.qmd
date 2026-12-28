@@ -1,0 +1,430 @@
+---
+title: "3.5 Caso completo: un experimento real"
+---
+
+::: {.objetivo}
+**Al final de este caso podrás:**
+
+- analizar un experimento de principio a fin, desde el balance hasta la heterogeneidad;
+- separar los subgrupos definidos de antemano de los que encuentra el ML;
+- calcular si tu muestra alcanza para hablar de heterogeneidad.
+:::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 60 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| El programa y el balance | 15 |
+| Efecto en el tiempo y LATE | 15 |
+| Subgrupos | 15 |
+| ML y potencia | 15 |
+:::
+
+Es material adicional: puede reemplazar parte de 3.4 o quedar de lectura.
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-5.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/3-5.py)
+
+## Motivación
+
+El 401(k) es observacional: siempre queda la duda de los confusores. **Job Corps** no la tiene. Es un programa de EE. UU. para jóvenes de 16 a 24 años de bajos ingresos, que ofrece formación laboral y académica, casi siempre viviendo en el centro. A mediados de los noventa se **sorteó** quién podía entrar [@schochet2008].
+
+Es la pregunta de muchos programas de empleo juvenil en América Latina: ¿capacitar sirve?, ¿cuánto se demora?, ¿a quiénes?
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(grf); library(sandwich)
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+j <- read.csv(paste0(url, "job_corps.csv"))
+D <- j$assignment                                   # 1 = ganó el sorteo
+X <- j[, 8:ncol(j)]                                 # características ANTES del sorteo
+cat("Jóvenes:", nrow(j), "  asignados al programa:", round(100 * mean(D)), "%\n")
+smd <- sapply(X, function(x) (mean(x[D == 1]) - mean(x[D == 0])) / sd(x))
+cat("Mayor diferencia de medias estandarizada:", round(max(abs(smd)), 3), "en", names(which.max(abs(smd))), "\n")
+cat("Se capacitó en el primer año: asignados", round(mean(j$trainy1[D == 1]), 2), "  no asignados", round(mean(j$trainy1[D == 0]), 2), "\n")
+```
+
+```{.default .salida}
+Jóvenes: 9240   asignados al programa: 60 %
+Mayor diferencia de medias estandarizada: 0.152 en female
+Se capacitó en el primer año: asignados 0.85   no asignados 0.51
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd, statsmodels.api as sm
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold
+from econml.grf import CausalForest
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+j = pd.read_csv(url + "job_corps.csv")
+D = j.assignment.to_numpy(float)                     # 1 = ganó el sorteo
+Xd = j.iloc[:, 7:]; X = Xd.to_numpy(float)           # características ANTES del sorteo
+print("Jóvenes:", len(j), "  asignados al programa:", round(100 * D.mean()), "%")
+smd = (Xd[D == 1].mean() - Xd[D == 0].mean()) / Xd.std()
+print("Mayor diferencia de medias estandarizada:", round(smd.abs().max(), 3), "en", smd.abs().idxmax())
+print("Se capacitó en el primer año: asignados", round(j.trainy1[D == 1].mean(), 2), "  no asignados", round(j.trainy1[D == 0].mean(), 2))
+```
+
+```{.default .salida}
+Jóvenes: 9240   asignados al programa: 60 %
+Mayor diferencia de medias estandarizada: 0.152 en female
+Se capacitó en el primer año: asignados 0.85   no asignados 0.51
+```
+:::
+
+Dos cosas saltan a la vista:
+
+- La mitad de los **no asignados** se capacitó por otro lado. El experimento compara Job Corps con *lo que habrían hecho sin él*, no con quedarse quietos.
+- Hay un desbalance de 0.15 en sexo.
+
+## Paso 1. No confíes a ciegas en "fue aleatorio"
+
+Con más de 9 mil personas, una diferencia de 0.15 desviaciones es imposible por azar. Antes de seguir hay que entenderla:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+# En un sorteo de 9240 personas, 0.15 no es azar. ¿La probabilidad de ganar era igual para todos?
+print(round(tapply(D, ifelse(X$female == 1, "mujeres", "hombres"), mean), 3))
+largo <- lm(D ~ ., data.frame(D, X)); corto <- lm(D ~ female, X)
+cat("¿Queda desbalance dentro de cada sexo? Valor p de la prueba F:", round(anova(corto, largo)$`Pr(>F)`[2], 2), "\n")
+e <- ave(D, X$female)                               # propensión: conocida salvo por la tasa de cada sexo
+```
+
+```{.default .salida}
+hombres mujeres
+  0.571   0.645
+¿Queda desbalance dentro de cada sexo? Valor p de la prueba F: 0.28
+```
+
+## Python
+
+```python
+# En un sorteo de 9240 personas, 0.15 no es azar. ¿La probabilidad de ganar era igual para todos?
+print(j.groupby(j.female.map({0: "hombres", 1: "mujeres"})).assignment.mean().round(3).to_string())
+largo = sm.OLS(D, sm.add_constant(X)).fit(); corto = sm.OLS(D, sm.add_constant(j.female.to_numpy(float))).fit()
+print("¿Queda desbalance dentro de cada sexo? Valor p de la prueba F:", round(largo.compare_f_test(corto)[1], 2))
+e = j.groupby("female").assignment.transform("mean").to_numpy()   # propensión: conocida salvo por la tasa de cada sexo
+```
+
+```{.default .salida}
+female
+hombres    0.571
+mujeres    0.645
+¿Queda desbalance dentro de cada sexo? Valor p de la prueba F: 0.28
+```
+:::
+
+A las mujeres se les asignó al programa con mayor probabilidad que a los hombres. Dentro de cada sexo el sorteo está bien hecho: no queda desbalance en las demás variables. El estudio sobrerrepresentó algunos subgrupos a propósito, algo común en experimentos grandes.
+
+::: {.callout-important title="La lección"}
+La propensión no es 60% para todos. Es 57% para hombres y 64% para mujeres, y **eso** es lo que debe entrar en los estimadores. Ignorarlo mezcla el efecto del programa con las diferencias salariales entre hombres y mujeres. En la tabla del paso 3 vas a ver cuánto cuesta: la diferencia simple da 16 y el ajuste correcto, 20.
+:::
+
+## Paso 2. El efecto en el tiempo
+
+Salario semanal, en dólares, comparando asignados con no asignados:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+itt <- function(y) { m <- lm(y ~ D + as.matrix(X)); c(efecto = coef(m)[["D"]], se = sqrt(vcovHC(m, "HC1")["D", "D"])) }
+ys <- c(`trimestre 4` = "earnq4", `año 2` = "earny2", `año 3` = "earny3", `año 4` = "earny4")
+r <- t(sapply(ys, function(v) c(media_control = mean(j[[v]][D == 0]), itt(j[[v]]))))
+print(round(cbind(r, ic_inf = r[, 2] - 1.96 * r[, 3], ic_sup = r[, 2] + 1.96 * r[, 3]), 1))
+```
+
+```{.default .salida}
+            media_control efecto  se ic_inf ic_sup
+trimestre 4         105.0  -14.9 2.8  -20.5   -9.3
+año 2               133.1   -0.5 3.0   -6.4    5.4
+año 3               166.0   14.5 3.3    8.1   20.9
+año 4               197.9   19.7 3.9   12.0   27.4
+```
+
+## Python
+
+```python
+def itt(y):
+    m = sm.OLS(y, sm.add_constant(np.column_stack([D, X]))).fit(cov_type="HC1"); return m.params[1], m.bse[1]
+filas = {}
+for nombre, v in {"trimestre 4": "earnq4", "año 2": "earny2", "año 3": "earny3", "año 4": "earny4"}.items():
+    b, s = itt(j[v].to_numpy()); filas[nombre] = dict(media_control=j[v][D == 0].mean(), efecto=b, se=s, ic_inf=b - 1.96 * s, ic_sup=b + 1.96 * s)
+print(pd.DataFrame(filas).T.round(1))
+```
+
+```{.default .salida}
+             media_control  efecto   se  ic_inf  ic_sup
+trimestre 4          105.0   -14.9  2.8   -20.5    -9.3
+año 2                133.1    -0.5  3.0    -6.4     5.4
+año 3                166.0    14.5  3.3     8.1    20.9
+año 4                197.9    19.7  3.9    12.0    27.4
+```
+:::
+
+![Efecto de ser asignado a Job Corps sobre el salario semanal, con intervalos de 95%.](../imagenes/job-corps-tiempo.png){#fig-jc-tiempo width=80%}
+
+Al principio el programa **reduce** los ingresos en 15 dólares por semana: mientras estudian, no trabajan. En el segundo año se empata. Desde el tercero gana el programa, y en el cuarto la ventaja es de casi 20 dólares, 10% sobre el grupo de control.
+
+::: {.callout-warning title="¿Cuándo mides?"}
+Una evaluación a los 12 meses habría concluido que Job Corps *perjudica*. En programas de formación el efecto inicial suele ser negativo (*lock-in*). El momento de la medición es parte del diseño y debe quedar fijo de antemano.
+:::
+
+## Paso 3. Efecto promedio y LATE
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+Y <- j$earny4; n <- length(Y)
+simple <- c(mean(Y[D == 1]) - mean(Y[D == 0]), sqrt(var(Y[D == 1]) / sum(D) + var(Y[D == 0]) / sum(1 - D)))
+cf <- causal_forest(X, Y, D, W.hat = e, num.trees = 2000, seed = 80)      # no hay que estimar la propensión: fue un sorteo
+print(round(rbind(diferencia_medias = simple, regresion = itt(Y), AIPW_bosque = average_treatment_effect(cf)), 2))
+g1 <- average_treatment_effect(causal_forest(X, j$trainy1, D, W.hat = e, num.trees = 1000, seed = 81))
+cat("El sorteo sube la capacitación en", round(100 * g1[1]), "puntos. Efecto de capacitarse (LATE):", round(average_treatment_effect(cf)[1] / g1[1], 1), "dólares por semana\n")
+```
+
+```{.default .salida}
+                  efecto   se
+diferencia_medias  16.06 4.07
+regresion          19.68 3.92
+AIPW_bosque        20.28 3.91
+El sorteo sube la capacitación en 34 puntos. Efecto de capacitarse (LATE): 58.8 dólares por semana
+```
+
+## Python
+
+```python
+Y, n = j.earny4.to_numpy(float), len(j)               # no hay que estimar la propensión: fue un sorteo
+rf = lambda: RandomForestRegressor(300, min_samples_leaf=20, max_features=1/3, n_jobs=-1, random_state=1, oob_score=True)
+def puntajes(V, semilla=80):                          # AIPW con propensión conocida y cross-fitting
+    m1, m0 = np.zeros((2, n))
+    for tr, te in KFold(5, shuffle=True, random_state=semilla).split(X):
+        t1, t0 = tr[D[tr] == 1], tr[D[tr] == 0]
+        m1[te], m0[te] = rf().fit(X[t1], V[t1]).predict(X[te]), rf().fit(X[t0], V[t0]).predict(X[te])
+    return m1 - m0 + D * (V - m1) / e - (1 - D) * (V - m0) / (1 - e)
+psi = puntajes(Y); ee = lambda v: v.std(ddof=1) / np.sqrt(len(v))
+print(pd.DataFrame({"diferencia_medias": (Y[D == 1].mean() - Y[D == 0].mean(), np.sqrt(ee(Y[D == 1])**2 + ee(Y[D == 0])**2)),
+                    "regresion": itt(Y), "AIPW_bosque": (psi.mean(), ee(psi))}, index=["efecto", "se"]).T.round(2))
+g1 = puntajes(j.trainy1.to_numpy(float), 81).mean()
+print("El sorteo sube la capacitación en", round(100 * g1), "puntos. Efecto de capacitarse (LATE):", round(psi.mean() / g1, 1), "dólares por semana")
+```
+
+```{.default .salida}
+                   efecto    se
+diferencia_medias   16.06  4.07
+regresion           19.68  3.92
+AIPW_bosque         20.32  3.90
+El sorteo sube la capacitación en 34 puntos. Efecto de capacitarse (LATE): 59.2 dólares por semana
+```
+:::
+
+- La **diferencia de medias** está sesgada hacia abajo por el desbalance de sexo.
+- **Regresión** y **AIPW** coinciden en unos 20 dólares. El error estándar baja poco, porque las características iniciales de estos jóvenes predicen mal su salario cuatro años después.
+- El **LATE** divide por los 34 puntos en que el sorteo aumenta la capacitación.
+
+::: {.callout-note title="¿Por qué 59 y no 22 dólares?"}
+El informe oficial reporta unos 22 dólares semanales por **participante de Job Corps**. Aquí el tratamiento es "se capacitó en *algún* programa", y el sorteo solo cambia eso para 34% de los jóvenes. Se divide por un número menor. Además, el LATE exige que el sorteo afecte los ingresos únicamente a través de la capacitación, y Job Corps también da vivienda, salud y ayuda para buscar empleo. **Ese 59 es discutible; el 20 no.**
+:::
+
+## Paso 4. Subgrupos definidos de antemano
+
+Cuatro comparaciones, escogidas antes de mirar los resultados:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+psi <- get_scores(cf)
+G <- list(hombre = X$female == 0, mujer = X$female == 1, `16-17 años` = X$age <= 17, `18-19 años` = X$age %in% 18:19, `20-24 años` = X$age >= 20,
+          hispano = X$hispanic == 1, `no hispano` = X$hispanic == 0, `con hijos` = X$haschild == 1, `sin hijos` = X$haschild == 0)
+print(round(t(sapply(G, function(i) c(n = sum(i), GATE = mean(psi[i]), se = sd(psi[i]) / sqrt(sum(i))))), 1))
+dif <- function(a, b) { d <- mean(psi[a]) - mean(psi[b]); 2 * pnorm(-abs(d / sqrt(var(psi[a]) / sum(a) + var(psi[b]) / sum(b)))) }
+p <- c(sexo = dif(G$hombre, G$mujer), edad = dif(G$`20-24 años`, G$`16-17 años`), hispano = dif(G$`no hispano`, G$hispano), hijos = dif(G$`sin hijos`, G$`con hijos`))
+print(round(rbind(p_sin_ajustar = p, p_holm = p.adjust(p, "holm")), 3))
+```
+
+```{.default .salida}
+              n GATE   se
+hombre     5180 22.1  5.5
+mujer      4060 17.9  5.4
+16-17 años 3740 15.4  5.8
+18-19 años 2945  9.9  7.2
+20-24 años 2555 39.4  7.6
+hispano    1575 -1.6 10.2
+no hispano 7665 24.8  4.2
+con hijos  1842 27.7  8.4
+sin hijos  7398 18.4  4.4
+               sexo  edad hispano hijos
+p_sin_ajustar 0.585 0.012   0.017 0.327
+p_holm        0.655 0.050   0.051 0.655
+```
+
+## Python
+
+```python
+from scipy.stats import norm
+from statsmodels.stats.multitest import multipletests
+G = {"hombre": j.female == 0, "mujer": j.female == 1, "16-17 años": j.age <= 17, "18-19 años": j.age.isin([18, 19]), "20-24 años": j.age >= 20,
+     "hispano": j.hispanic == 1, "no hispano": j.hispanic == 0, "con hijos": j.haschild == 1, "sin hijos": j.haschild == 0}
+print(pd.DataFrame({k: dict(n=i.sum(), GATE=psi[i].mean(), se=ee(psi[i])) for k, i in G.items()}).T.round(1))
+dif = lambda a, b: 2 * norm.sf(abs(psi[G[a]].mean() - psi[G[b]].mean()) / np.hypot(ee(psi[G[a]]), ee(psi[G[b]])))
+p = {"sexo": dif("hombre", "mujer"), "edad": dif("20-24 años", "16-17 años"), "hispano": dif("no hispano", "hispano"), "hijos": dif("sin hijos", "con hijos")}
+print(pd.DataFrame([list(p.values()), multipletests(list(p.values()), method="holm")[1]], index=["p_sin_ajustar", "p_holm"], columns=p).round(3))
+```
+
+```{.default .salida}
+                 n  GATE    se
+hombre      5180.0  22.6   5.5
+mujer       4060.0  17.4   5.4
+16-17 años  3740.0  15.2   5.8
+18-19 años  2945.0  10.2   7.2
+20-24 años  2555.0  39.5   7.6
+hispano     1575.0  -1.9  10.2
+no hispano  7665.0  24.9   4.2
+con hijos   1842.0  28.8   8.4
+sin hijos   7398.0  18.2   4.4
+                sexo   edad  hispano  hijos
+p_sin_ajustar  0.506  0.011    0.015  0.264
+p_holm         0.529  0.042    0.045  0.529
+```
+:::
+
+Los mayores de 20 ganan cerca de 40 dólares, más del doble que los de 16 y 17. Para los jóvenes hispanos el efecto estimado es prácticamente cero. El informe oficial encontró lo mismo en hispanos y en jóvenes de 18 y 19 años, y no pudo explicarlo.
+
+Al ajustar por cuatro pruebas con Holm, edad y origen hispano quedan **justo en la frontera** del 5%. Es evidencia sugestiva, no concluyente. No hay ninguna señal de que el efecto difiera entre hombres y mujeres.
+
+## Paso 5. ¿Y si dejamos que busque el ML?
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+print(round(test_calibration(cf)[, ], 3))
+set.seed(82); f <- sample(rep(1:5, length.out = n))
+cl <- causal_forest(X, Y, D, W.hat = e, clusters = f, num.trees = 2000, seed = 82); S <- predict(cl)$predictions
+q <- ave(S, f, FUN = function(s) ceiling(5 * rank(s, ties.method = "first") / length(s))); ps <- get_scores(cl)
+print(round(sapply(split(ps, q), function(v) c(GATE = mean(v), se = sd(v) / sqrt(length(v)))), 1))
+```
+
+```{.default .salida}
+                               Estimate Std. Error t value Pr(>t)
+mean.forest.prediction            1.002      0.194   5.173  0.000
+differential.forest.prediction    0.552      0.224   2.463  0.007
+        1   2    3    4    5
+GATE 10.9 4.7 17.5 33.1 32.4
+se    8.2 8.9  8.6  8.8  9.3
+```
+
+## Python
+
+```python
+S, l, f = np.zeros(n), np.zeros(n), np.zeros(n, int)
+for q, (tr, te) in enumerate(KFold(5, shuffle=True, random_state=82).split(X)):
+    f[te] = q; fl = rf().fit(X[tr], Y[tr]); l[te] = fl.predict(X[te])
+    S[te] = CausalForest(1000, min_samples_leaf=10, n_jobs=-1, random_state=1).fit(X[tr], D[tr] - e[tr], Y[tr] - fl.oob_prediction_).predict(X[te])[:, 0]
+rD = D - e; c = sm.OLS(Y - l, np.column_stack([rD * S.mean(), rD * (S - S.mean())])).fit(cov_type="HC3")
+print(pd.DataFrame(dict(coef=c.params, se=c.bse, p_una_cola=norm.sf(c.tvalues)), index=["media", "heterogeneidad"]).round(3))
+q = pd.Series(S).groupby(f).transform(lambda s: np.ceil(5 * s.rank(method="first") / len(s))).astype(int)
+print(pd.Series(psi).groupby(q).agg(GATE="mean", se="sem").T.round(1))
+```
+
+```{.default .salida}
+                 coef     se  p_una_cola
+media           1.007  0.195       0.000
+heterogeneidad  0.556  0.228       0.007
+        1     2     3     4     5
+GATE -5.6  14.3  29.5  18.6  44.7
+se    8.1   9.1   8.9   8.8   8.7
+```
+:::
+
+La calibración detecta heterogeneidad ($p < 0.01$), pero el coeficiente cercano a 0.55 indica que el bosque **exagera** las diferencias casi al doble. Los GATES suben a saltos y sus errores estándar, de 8 a 9 dólares, son enormes frente a un efecto promedio de 20. R y Python coinciden en que los extremos difieren, y no en el orden de los grupos del medio.
+
+Compáralo con el paso 4: aquí, unos pocos grupos bien pensados cuentan una historia más clara que el bosque.
+
+## Paso 6. ¿Alcanzaba la muestra?
+
+La heterogeneidad exige **mucha** más muestra que el promedio. Si $\sigma$ es la desviación estándar del puntaje, el efecto mínimo detectable con 80% de potencia y 5% de significancia es
+
+$$
+\text{EMD}_{\text{ATE}} = 2.8\,\frac{\sigma}{\sqrt n},
+\qquad
+\text{EMD}_{\text{mitades}} = 2.8\,\frac{\sigma}{\sqrt{n/4}} = 2\times\text{EMD}_{\text{ATE}} .
+$$ {#eq-emd}
+
+Y como las diferencias entre grupos suelen ser *menores* que el promedio, para detectar una de la mitad del ATE se necesita **16 veces** la muestra que detecta el ATE.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+s <- sd(psi); ee <- function(m) s / sqrt(m)
+cat("Efecto mínimo detectable (80% de potencia):\n  promedio, toda la muestra:", round(2.8 * ee(n), 1),
+    "\n  diferencia entre dos mitades:", round(2.8 * sqrt(2) * ee(n / 2), 1), "\n")
+cat("Muestra para detectar una diferencia entre mitades igual a la mitad del ATE:", format(round(4 * (2.8 * s / (mean(psi) / 2))^2, -3), big.mark = " "), "\n")
+```
+
+```{.default .salida}
+Efecto mínimo detectable (80% de potencia):
+  promedio, toda la muestra: 10.9
+  diferencia entre dos mitades: 21.9
+Muestra para detectar una diferencia entre mitades igual a la mitad del ATE: 43 000
+```
+
+## Python
+
+```python
+s = psi.std(ddof=1); em = lambda m: s / np.sqrt(m)
+print("Efecto mínimo detectable (80% de potencia):\n  promedio, toda la muestra:", round(2.8 * em(n), 1),
+      "\n  diferencia entre dos mitades:", round(2.8 * np.sqrt(2) * em(n / 2), 1))
+print("Muestra para detectar una diferencia entre mitades igual a la mitad del ATE:", f"{round(4 * (2.8 * s / (psi.mean() / 2))**2, -3):,.0f}".replace(",", " "))
+```
+
+```{.default .salida}
+Efecto mínimo detectable (80% de potencia):
+  promedio, toda la muestra: 10.9
+  diferencia entre dos mitades: 21.8
+Muestra para detectar una diferencia entre mitades igual a la mitad del ATE: 43 000
+```
+:::
+
+::: {.callout-tip title="Para tus propios proyectos"}
+Haz esta cuenta antes de recoger datos. Si la muestra alcanza justo para el efecto promedio, no prometas resultados por subgrupo, con ML o sin él.
+:::
+
+## Ejercicios
+
+**1. Una evaluación apurada (computacional).** Repite el paso 5 con `earnq4`, el salario del cuarto trimestre. ¿Quiénes pierden más al inicio? ¿Son los mismos que ganan más después?
+
+::: {.callout-tip collapse="true" title="Pista"}
+Cambia `earny4` por `earnq4`. Guarda los dos CATE y calcula su correlación. Los mayores de 20 tienen más salario que perder mientras estudian.
+:::
+
+**2. La cuenta de las 16 veces.** Demuestra, a partir de la @eq-emd, que detectar una diferencia entre mitades igual a $\text{ATE}/2$ requiere 16 veces la muestra que detecta el ATE.
+
+::: {.callout-tip collapse="true" title="Solución"}
+Para detectar el ATE: $n_1 = (2.8\,\sigma/\text{ATE})^2$. Para la diferencia entre mitades se necesita $2\cdot 2.8\,\sigma/\sqrt{n_2} = \text{ATE}/2$, o sea $n_2 = (4\cdot 2.8\,\sigma/\text{ATE})^2 = 16\,n_1$. Un factor 4 sale de comparar mitades y otro 4 de que el efecto buscado es la mitad.
+:::
+
+**3. ¿Focalizar en mayores de 20?** Una funcionaria propone abrir el programa solo a jóvenes de 20 a 24 años. Escribe un párrafo a favor y otro en contra con los resultados del paso 4.
+
+::: {.callout-tip collapse="true" title="Solución"}
+**A favor:** el efecto estimado es de casi 40 dólares por semana, más del doble que en los otros grupos, y es claramente distinto de cero.
+**En contra:** la diferencia con los de 16 y 17 apenas resiste el ajuste por pruebas múltiples; los de 16 y 17 también ganan (15 dólares, significativo); solo se mira el salario al cuarto año, cuando los más jóvenes llevan menos tiempo trabajando; y hay otros resultados, como educación o delitos, que pueden favorecer a los menores.
+:::
+
+**4. Ignorar el desbalance (computacional).** Repite los pasos 3 y 4 con propensión constante de 60%. ¿Cambia más la diferencia de medias, el AIPW o los GATES por sexo? ¿Por qué?
+
+::: {.callout-tip collapse="true" title="Pista"}
+AIPW casi no cambia: las predicciones de $\hat\mu$ ya incluyen el sexo, y con doble robustez basta acertar en una de las dos piezas. Los GATES por sexo tampoco cambian mucho, porque dentro de cada sexo el sorteo es limpio. La que sufre es la diferencia de medias.
+:::
+
+## Para leer más
+
+- @schochet2008, la evaluación publicada. El [resumen del informe oficial](https://dol.gov/sites/dolgov/files/ETA/publications/01-jcsummary.pdf) se lee en media hora.
+- Los datos vienen del paquete de R `causalweight`, que solo incluye a quienes respondieron la encuesta de 48 meses. Aquí no usamos los pesos muestrales del estudio, así que los números difieren un poco de los oficiales.

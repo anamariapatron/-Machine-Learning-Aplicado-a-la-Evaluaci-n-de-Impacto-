@@ -75,6 +75,15 @@ p <- predict(cf, pf, estimate.variance = TRUE); se <- sqrt(p$variance.estimates)
 print(round(cbind(pf[, c("age", "inc")], cate = p$predictions, ic_inf = p$predictions - 1.96 * se,
                   ic_sup = p$predictions + 1.96 * se)), row.names = FALSE)
 
+# %% graf
+malla <- X[rep(1, 40), ]; for (v in names(X)) malla[[v]] <- median(X[[v]])       # hogar "típico"
+malla$inc <- seq(quantile(X$inc, .05), quantile(X$inc, .95), length.out = 40)     # solo cambia el ingreso
+p <- predict(cf, malla, estimate.variance = TRUE); se <- sqrt(p$variance.estimates); m <- malla$inc / 1000
+plot(m, p$predictions / 1000, type = "l", lwd = 3, col = "#0f6b66", ylim = range((p$predictions - 1.96 * se) / 1000, (p$predictions + 1.96 * se) / 1000),
+     xlab = "Ingreso (miles de dólares)", ylab = "CATE (miles de dólares)")
+polygon(c(m, rev(m)), c(p$predictions - 1.96 * se, rev(p$predictions + 1.96 * se)) / 1000, col = "#0f6b6633", border = NA); abline(h = 0)
+abline(h = average_treatment_effect(cf)[1] / 1000, lty = 2, col = "#d98a00")
+
 # ----------------------------------------------------------------------
 # SOLUCIONES DE LOS EJERCICIOS (cada una parte de cero)
 # ----------------------------------------------------------------------

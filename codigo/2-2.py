@@ -142,6 +142,25 @@ print(pd.DataFrame({
     "solo_IPW": fila(y1 - y0, s(r)), "AIPW": tuple(res), "TMLE": fila(np.mean(m1 - m0), s(psi))},
     index=["efecto", "error_est", "ic_inf", "ic_sup"]).T.round(0))
 
+# %% sensibilidad
+def residuos(quitar=None):                                 # residuos de DML, dejando por fuera alguna variable
+    Z = k[[c for c in controles if c != quitar]].to_numpy(float); l, m = np.zeros((2, len(Y)))
+    for tr, te in KFold(5, shuffle=True, random_state=14).split(Z):
+        l[te], m[te] = clone(bosque_g).fit(Z[tr], Y[tr]).predict(Z[te]), clone(bosque_g).fit(Z[tr], D[tr]).predict(Z[te])
+    rY, rD = Y - l, D - m; th = rD @ rY / (rD @ rD)
+    return th, np.mean((rY - th * rD)**2), np.mean(rD**2)
+
+theta, v_eps, v_D = residuos(); S = np.sqrt(v_eps / v_D)
+sesgo = lambda r2y, r2d: S * np.sqrt(r2y * r2d / (1 - r2d))    # cota del sesgo si falta un confusor
+q = (theta / S)**2
+print("Efecto:", round(theta), "  Valor de robustez:", round(100 * (np.sqrt(q**2 + 4*q) - q) / 2, 1), "%")
+# ¿Qué tan fuerte sería un confusor "como el ingreso"? Lo quitamos y miramos cuánto explicaba
+filas = {}
+for v in ["inc", "age", "educ", "pira", "hown"]:
+    t0, e0, d0 = residuos(v); r2y, r2d = max(1 - v_eps / e0, 0), max(1 - v_D / d0, 0)
+    filas[v] = {"r2_Y_%": 100 * r2y, "r2_D_%": 100 * r2d, "sesgo_maximo": sesgo(r2y, r2d), "efecto_sin_ella": t0}
+print(pd.DataFrame(filas).T.round(1))
+
 # ----------------------------------------------------------------------
 # SOLUCIONES DE LOS EJERCICIOS (cada una parte de cero)
 # ----------------------------------------------------------------------

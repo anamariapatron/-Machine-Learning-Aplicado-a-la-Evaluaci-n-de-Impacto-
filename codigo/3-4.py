@@ -85,6 +85,19 @@ r2 = cate_cruzado(Yr, D, X, semilla=72, hoja=25)
 print(calibracion(Yr, D, r2))
 print(tabla(r2))
 
+# %% graf
+import matplotlib.pyplot as plt
+psi = r2["psi"] / 1000
+Gr = pd.Series(r2["S"]).groupby(r2["pliegue"]).transform(lambda s: np.ceil(5 * s.rank(method="first") / len(s))).astype(int)
+g5 = pd.Series(psi).groupby(Gr).agg(["mean", "sem"])
+def toc(s): o = psi[np.argsort(-s)]; return (np.cumsum(o) / np.arange(1, len(o) + 1) - o.mean())[100:]
+q = np.arange(101, len(psi) + 1) / len(psi); fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3.8))
+a1.errorbar(g5.index, g5["mean"], 1.96 * g5["sem"], fmt="o", color="#0f6b66", lw=2.5, ms=7); a1.axhline(psi.mean(), color="#d98a00", ls="--"); a1.axhline(0, color="black", lw=0.8)
+a1.set_title("GATES"); a1.set_xlabel("Grupo por CATE predicho"); a1.set_ylabel("Efecto (miles de dólares)"); a1.set_xticks(range(1, 6))
+a2.plot(q, toc(r2["S"]), color="#0f6b66", lw=2.5, label="bosque"); a2.plot(q, toc(X[:, 1]), color="#d98a00", lw=2.5, label="ingreso"); a2.axhline(0, color="black", lw=0.8)
+a2.set_title("Curva TOC"); a2.set_xlabel("Fracción tratada"); a2.set_ylabel("Ganancia sobre el ATE (miles)"); a2.legend(frameon=False); fig.tight_layout()
+plt.show()
+
 # %% shap
 # Valores de Shapley por simulación: ¿cuánto aporta cada variable al CATE de UNA persona?
 fl, fe = [rf(25).set_params(oob_score=True).fit(X, v) for v in (Yr, D)]

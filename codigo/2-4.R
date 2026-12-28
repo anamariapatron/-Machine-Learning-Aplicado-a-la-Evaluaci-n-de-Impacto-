@@ -102,6 +102,39 @@ set.seed(32)
 print(round(rbind(`2003-2004 (placebo)` = efecto(2004, 2003), `2004-2005 (placebo)` = efecto(2005, 2004),
                   `2005-2006 (placebo)` = efecto(2006, 2005), `2006-2007 (efecto)` = efecto(2007, 2006)), 3))
 
+# %% pesos
+# ¿Qué pondera la regresión con efectos fijos (TWFE)? Pesos de cada condado-año tratado
+p <- read.csv(paste0(url, "salario_minimo.csv")); p$tr <- as.numeric(p$first.treat > 0 & p$year >= p$first.treat)
+pesos <- function(d) { r <- d$tr - ave(d$tr, d$countyreal) - ave(d$tr, d$year) + mean(d$tr)
+  w <- (r / sum(r[d$tr == 1]))[d$tr == 1]
+  c(twfe = sum(r * d$lemp) / sum(r * d$tr), negativos_pct = 100 * mean(w < 0), suma_negativos = sum(w[w < 0])) }
+print(round(rbind(con_nunca_tratados = pesos(p), solo_alguna_vez_tratados = pesos(subset(p, first.treat > 0))), 3))
+
+# %% escalonado
+a <- reshape(p[, c("countyreal", "year", "lemp", "lpop", "first.treat")], idvar = c("countyreal", "lpop", "first.treat"), timevar = "year", direction = "wide")
+n <- nrow(a); grupos <- c(2004, 2006, 2007)
+att_gt <- function(g, t) {                          # grupo g en el año t contra los nunca tratados
+  b <- if (t >= g) g - 1 else t - 1                 # base: último año sin tratar (o el año anterior, en placebos)
+  i <- a$first.treat %in% c(0, g); G <- as.numeric(a$first.treat[i] == g)
+  dY <- a[[paste0("lemp.", t)]][i] - a[[paste0("lemp.", b)]][i]; X <- as.matrix(a[i, "lpop", drop = FALSE])
+  f <- pliegues(sum(i), 10); mu0 <- cruzar(dY, X, f, G == 0, cubico); e <- pmin(pmax(cruzar(G, X, f, aprendiz = cubico), 0.01), 0.95)
+  w1 <- G / mean(G); w0 <- e * (1 - G) / (1 - e); w0 <- w0 / mean(w0); r <- dY - mu0; att <- mean((w1 - w0) * r)
+  psi <- numeric(n); psi[i] <- n / sum(i) * (w1 * (r - mean(w1 * r)) - w0 * (r - mean(w0 * r)))
+  list(att = att, psi = psi)                        # psi: contribución de cada condado, para sumar varianzas
+}
+set.seed(34); R <- list()
+for (g in grupos) for (t in 2004:2007) R[[paste(g, t)]] <- c(list(g = g, e = t - g), att_gt(g, t))
+agrega <- function(L) { w <- sapply(L, function(x) sum(a$first.treat == x$g)); w <- w / sum(w)   # pesa por tamaño del grupo
+  c(efecto = sum(w * sapply(L, `[[`, "att")), se = sd(Reduce(`+`, Map(`*`, w, lapply(L, `[[`, "psi")))) / sqrt(n)) }
+ev <- t(sapply(-3:3, function(k) agrega(Filter(function(x) x$e == k, R)))); rownames(ev) <- paste("e =", -3:3)
+print(round(cbind(ev, ic_inf = ev[, 1] - 1.96 * ev[, 2], ic_sup = ev[, 1] + 1.96 * ev[, 2]), 3))
+cat("Promedio de todos los efectos posteriores:", round(agrega(Filter(function(x) x$e >= 0, R)), 3), "\n")
+
+# %% evento
+x <- -3:3; li <- ev[, 1] - 1.96 * ev[, 2]; ls <- ev[, 1] + 1.96 * ev[, 2]; col <- ifelse(x < 0, "#7b8f8d", "#0f6b66")
+plot(x, ev[, 1], pch = 19, col = col, ylim = range(li, ls), xlab = "Años desde el aumento del salario mínimo", ylab = "Efecto sobre log(empleo juvenil)")
+segments(x, li, x, ls, col = col, lwd = 2); abline(h = 0); abline(v = -0.5, lty = 2, col = "#d98a00")
+
 # %% rd
 library(rdrobust)
 s <- read.csv(paste0(url, "senado.csv"))

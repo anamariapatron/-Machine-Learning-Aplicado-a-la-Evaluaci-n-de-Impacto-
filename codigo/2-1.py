@@ -69,6 +69,41 @@ pi_ = rlasso(X, y)
 print("Variables elegidas:", pi_["S"] + 1)
 print("ECM fuera de muestra:", round(np.mean((yn - pi_["predict"](Xn))**2), 2))
 
+# %% arbol
+from sklearn.tree import DecisionTreeRegressor
+rng4 = np.random.default_rng(4)
+f = lambda x: np.sin(2 * x) + 0.5 * x                      # la verdad
+x = rng4.uniform(0, 5, (200, 1)); yx = f(x[:, 0]) + rng4.normal(0, 0.5, 200)
+xn = rng4.uniform(0, 5, (5000, 1)); yxn = f(xn[:, 0]) + rng4.normal(0, 0.5, 5000)
+filas = []
+for prof in (1, 2, 3, 4, 6, 10, 15):
+    a = DecisionTreeRegressor(max_depth=prof, random_state=0).fit(x, yx)
+    filas.append((prof, np.mean((yx - a.predict(x))**2), np.mean((yxn - a.predict(xn))**2)))
+print(pd.DataFrame(filas, columns=["profundidad", "entrenamiento", "nuevos"]).round(2).to_string(index=False))
+print("Mínimo posible: 0.25")
+
+# %% carrera_ml
+from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import cross_val_predict, KFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+k = pd.read_csv(url + "pension401k.csv")
+W = k[["age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown"]]
+aprendices = {
+    "MCO": LinearRegression(),
+    "lasso": make_pipeline(StandardScaler(), PolynomialFeatures(2, include_bias=False), StandardScaler(), LassoCV(cv=5, max_iter=5000)),
+    "arbol": DecisionTreeRegressor(max_leaf_nodes=20, min_samples_leaf=25, random_state=0),
+    "bosque": RandomForestRegressor(500, min_samples_leaf=25, max_features=1/3, n_jobs=-1, random_state=0),
+    "boosting": GradientBoostingRegressor(n_estimators=300, max_depth=3, learning_rate=0.03, min_samples_leaf=25, random_state=0)}
+
+def r2(y, ap):                                             # R2 fuera de muestra
+    p = cross_val_predict(ap, W, y, cv=KFold(5, shuffle=True, random_state=5))
+    return 1 - np.mean((y - p)**2) / np.var(y)
+
+print(pd.DataFrame({n: dict(riqueza=r2(k.net_tfa, a), elegible=r2(k.e401, a)) for n, a in aprendices.items()}).T.round(3))
+
 # %% ingenuo
 from joblib import Parallel, delayed
 

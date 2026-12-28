@@ -412,6 +412,45 @@ Ahora las tres pruebas coinciden: $\beta_2$ pasa de 0 a cerca de 0.8 y el RATE e
 
 Una nota sobre el azar: en Python, la regla aleatoria sale con un $t$ cercano a $-2$ en el Qini. No significa nada; una de cada veinte reglas inútiles se ve así. Es la misma lección de las comparaciones múltiples de 3.1.
 
+### Las dos gráficas que debes mostrar
+
+![Izquierda: efecto por grupo, con intervalos de 95%; la línea punteada es el ATE. Derecha: ganancia de priorizar. Riqueza recortada.](../imagenes/gates-toc.png){#fig-gates-toc}
+
+A la izquierda, el quinto grupo gana mucho más que el resto y el primero, casi nada. Los tres del medio no se distinguen entre sí: el modelo separa bien los extremos. A la derecha, las dos curvas empiezan alto y bajan a cero. Priorizar sirve, y ordenar por ingreso va casi tan bien como el bosque. El zigzag del comienzo es ruido: ahí el promedio se calcula con muy pocos hogares.
+
+::: {.callout-note collapse="true" title="Código de la gráfica"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+gr <- causal_forest(X, Yr, D, clusters = f, num.trees = 2000, seed = 77); Sr <- predict(gr)$predictions; pr <- get_scores(gr)
+Gr <- ave(Sr, f, FUN = function(s) ceiling(5 * rank(s, ties.method = "first") / length(s)))
+g5 <- sapply(split(pr, Gr), function(v) c(mean(v), sd(v) / sqrt(length(v)))) / 1000
+toc <- function(o) { v <- pr[order(-o)]; (cumsum(v) / seq_along(v) - mean(v))[-(1:100)] / 1000 }; q <- (101:length(pr)) / length(pr)
+par(mfrow = c(1, 2)); plot(1:5, g5[1, ], pch = 19, col = "#0f6b66", ylim = range(0, g5[1, ] + 2 * g5[2, ], g5[1, ] - 2 * g5[2, ]), xlab = "Grupo por CATE predicho", ylab = "Efecto (miles de dólares)", main = "GATES")
+segments(1:5, g5[1, ] - 1.96 * g5[2, ], 1:5, g5[1, ] + 1.96 * g5[2, ], col = "#0f6b66", lwd = 2); abline(h = mean(pr) / 1000, lty = 2, col = "#d98a00")
+plot(q, toc(Sr), type = "l", lwd = 2, col = "#0f6b66", xlab = "Fracción tratada", ylab = "Ganancia sobre el ATE (miles)", main = "Curva TOC")
+lines(q, toc(X$inc), lwd = 2, col = "#d98a00"); abline(h = 0); legend("topright", c("bosque", "ingreso"), col = c("#0f6b66", "#d98a00"), lwd = 2, bty = "n")
+```
+
+## Python
+
+```python
+import matplotlib.pyplot as plt
+psi = r2["psi"] / 1000
+Gr = pd.Series(r2["S"]).groupby(r2["pliegue"]).transform(lambda s: np.ceil(5 * s.rank(method="first") / len(s))).astype(int)
+g5 = pd.Series(psi).groupby(Gr).agg(["mean", "sem"])
+def toc(s): o = psi[np.argsort(-s)]; return (np.cumsum(o) / np.arange(1, len(o) + 1) - o.mean())[100:]
+q = np.arange(101, len(psi) + 1) / len(psi); fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3.8))
+a1.errorbar(g5.index, g5["mean"], 1.96 * g5["sem"], fmt="o", color="#0f6b66", lw=2.5, ms=7); a1.axhline(psi.mean(), color="#d98a00", ls="--"); a1.axhline(0, color="black", lw=0.8)
+a1.set_title("GATES"); a1.set_xlabel("Grupo por CATE predicho"); a1.set_ylabel("Efecto (miles de dólares)"); a1.set_xticks(range(1, 6))
+a2.plot(q, toc(r2["S"]), color="#0f6b66", lw=2.5, label="bosque"); a2.plot(q, toc(X[:, 1]), color="#d98a00", lw=2.5, label="ingreso"); a2.axhline(0, color="black", lw=0.8)
+a2.set_title("Curva TOC"); a2.set_xlabel("Fracción tratada"); a2.set_ylabel("Ganancia sobre el ATE (miles)"); a2.legend(frameon=False); fig.tight_layout()
+plt.show()
+```
+:::
+:::
+
 ## Interpretación
 
 ### ¿Por qué el modelo predice eso para esta persona?
@@ -592,7 +631,7 @@ Mira lo que cuesta corregirlo. Con **paridad**, el efecto promedio baja de unos 
 :::
 
 ::: {.callout-tip title="Practica todo junto"}
-El [taller del módulo](5-taller.qmd) aplica los módulos 2 y 3 completos a un programa de transferencias condicionadas.
+El [taller del módulo](6-taller.qmd) aplica los módulos 2 y 3 completos a un programa de transferencias condicionadas.
 :::
 
 ## Ejercicios

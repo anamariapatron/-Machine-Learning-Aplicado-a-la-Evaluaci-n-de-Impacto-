@@ -14,8 +14,9 @@ title: "2.4 Aplicaciones de DML"
 | Bloque | Minutos |
 |:--|--:|
 | Panorama | 5 |
-| Variables instrumentales | 25 |
-| Diferencias en diferencias | 25 |
+| Variables instrumentales | 20 |
+| Diferencias en diferencias | 15 |
+| DiD escalonado | 15 |
 | Regresión discontinua | 15 |
 | Ejercicios | 10 |
 :::
@@ -444,8 +445,146 @@ El empleo juvenil cae cerca de 3% en el año de la reforma, con un error estánd
 
 El estimador DR y el DiD simple dan casi lo mismo, porque la población explica poco de las tendencias. Con una sola covariable, ML no aporta gran cosa: brilla cuando hay muchas y no sabes cómo entran.
 
-::: {.callout-important title="Adopción escalonada"}
-Aquí usamos un solo grupo de tratamiento contra nunca tratados, a propósito. Si las unidades se tratan en momentos distintos, la regresión con efectos fijos de unidad y tiempo puede ponderar *negativamente* algunos efectos [@dechaisemartin2020]. Agregar controles con ML **no arregla** ese problema. Lo correcto es estimar por separado cada comparación válida, como hicimos arriba, y luego agregarlas.
+### Cuando no todos empiezan al mismo tiempo
+
+En estos datos hay tres grupos de condados: los que subieron el salario mínimo en 2004, en 2006 y en 2007. Lo habitual era meterlos todos en una regresión con efectos fijos de condado y año (TWFE):
+
+$$
+Y_{it} = \alpha_i + \lambda_t + \beta\, D_{it} + \varepsilon_{it} .
+$$
+
+De Chaisemartin y D'Haultfœuille [-@dechaisemartin2020] muestran que, con tendencias paralelas, $\beta$ es un promedio **ponderado** de los efectos de cada celda tratada, $\beta = E\big[\sum_{(i,t):D_{it}=1} w_{it}\,\tau_{it}\big]$, y que algunos pesos pueden ser **negativos**. Los pesos son proporcionales al residuo de regresar $D_{it}$ sobre los efectos fijos, así que se pueden calcular antes de mirar $Y$:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+# ¿Qué pondera la regresión con efectos fijos (TWFE)? Pesos de cada condado-año tratado
+p <- read.csv(paste0(url, "salario_minimo.csv")); p$tr <- as.numeric(p$first.treat > 0 & p$year >= p$first.treat)
+pesos <- function(d) { r <- d$tr - ave(d$tr, d$countyreal) - ave(d$tr, d$year) + mean(d$tr)
+  w <- (r / sum(r[d$tr == 1]))[d$tr == 1]
+  c(twfe = sum(r * d$lemp) / sum(r * d$tr), negativos_pct = 100 * mean(w < 0), suma_negativos = sum(w[w < 0])) }
+print(round(rbind(con_nunca_tratados = pesos(p), solo_alguna_vez_tratados = pesos(subset(p, first.treat > 0))), 3))
+```
+
+```{.default .salida}
+                           twfe negativos_pct suma_negativos
+con_nunca_tratados       -0.037         6.873         -0.011
+solo_alguna_vez_tratados -0.010        20.619         -0.316
+```
+
+## Python
+
+```python
+# ¿Qué pondera la regresión con efectos fijos (TWFE)? Pesos de cada condado-año tratado
+p = pd.read_csv(url + "salario_minimo.csv").rename(columns={"first.treat": "g"}); p["tr"] = ((p.g > 0) & (p.year >= p.g)).astype(float)
+
+def pesos(d):
+    r = d.tr - d.groupby("countyreal").tr.transform("mean") - d.groupby("year").tr.transform("mean") + d.tr.mean()
+    w = (r / r[d.tr == 1].sum())[d.tr == 1]
+    return {"twfe": (r * d.lemp).sum() / (r * d.tr).sum(), "negativos_pct": 100 * (w < 0).mean(), "suma_negativos": w[w < 0].sum()}
+
+print(pd.DataFrame({"con_nunca_tratados": pesos(p), "solo_alguna_vez_tratados": pesos(p[p.g > 0])}).T.round(3).to_string())
+```
+
+```{.default .salida}
+                           twfe  negativos_pct  suma_negativos
+con_nunca_tratados       -0.037          6.873          -0.011
+solo_alguna_vez_tratados -0.010         20.619          -0.316
+```
+:::
+
+Con los condados que nunca se trataron, el problema es menor: 7% de los pesos son negativos y casi no suman. Sin ellos, comparando solo condados que se tratan en distintos momentos, uno de cada cinco pesos es negativo y suman $-0.32$. El coeficiente pasa de $-0.037$ a $-0.010$, no porque el efecto cambie, sino porque la regresión usa como control a condados **ya tratados** y les resta su propio efecto.
+
+La solución es no mezclar. Se estima cada efecto $ATT(g,t)$, el del grupo $g$ en el año $t$, comparándolo solo con quienes aún no han sido tratados, y luego se agrega con pesos que **uno escoge** [@callaway2021]. Es el estimador doblemente robusto de arriba, repetido:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+a <- reshape(p[, c("countyreal", "year", "lemp", "lpop", "first.treat")], idvar = c("countyreal", "lpop", "first.treat"), timevar = "year", direction = "wide")
+n <- nrow(a); grupos <- c(2004, 2006, 2007)
+att_gt <- function(g, t) {                          # grupo g en el año t contra los nunca tratados
+  b <- if (t >= g) g - 1 else t - 1                 # base: último año sin tratar (o el año anterior, en placebos)
+  i <- a$first.treat %in% c(0, g); G <- as.numeric(a$first.treat[i] == g)
+  dY <- a[[paste0("lemp.", t)]][i] - a[[paste0("lemp.", b)]][i]; X <- as.matrix(a[i, "lpop", drop = FALSE])
+  f <- pliegues(sum(i), 10); mu0 <- cruzar(dY, X, f, G == 0, cubico); e <- pmin(pmax(cruzar(G, X, f, aprendiz = cubico), 0.01), 0.95)
+  w1 <- G / mean(G); w0 <- e * (1 - G) / (1 - e); w0 <- w0 / mean(w0); r <- dY - mu0; att <- mean((w1 - w0) * r)
+  psi <- numeric(n); psi[i] <- n / sum(i) * (w1 * (r - mean(w1 * r)) - w0 * (r - mean(w0 * r)))
+  list(att = att, psi = psi)                        # psi: contribución de cada condado, para sumar varianzas
+}
+set.seed(34); R <- list()
+for (g in grupos) for (t in 2004:2007) R[[paste(g, t)]] <- c(list(g = g, e = t - g), att_gt(g, t))
+agrega <- function(L) { w <- sapply(L, function(x) sum(a$first.treat == x$g)); w <- w / sum(w)   # pesa por tamaño del grupo
+  c(efecto = sum(w * sapply(L, `[[`, "att")), se = sd(Reduce(`+`, Map(`*`, w, lapply(L, `[[`, "psi")))) / sqrt(n)) }
+ev <- t(sapply(-3:3, function(k) agrega(Filter(function(x) x$e == k, R)))); rownames(ev) <- paste("e =", -3:3)
+print(round(cbind(ev, ic_inf = ev[, 1] - 1.96 * ev[, 2], ic_sup = ev[, 1] + 1.96 * ev[, 2]), 3))
+cat("Promedio de todos los efectos posteriores:", round(agrega(Filter(function(x) x$e >= 0, R)), 3), "\n")
+```
+
+```{.default .salida}
+       efecto    se ic_inf ic_sup
+e = -3  0.027 0.014 -0.001  0.054
+e = -2 -0.004 0.013 -0.029  0.021
+e = -1 -0.022 0.015 -0.051  0.007
+e = 0  -0.021 0.012 -0.044  0.002
+e = 1  -0.053 0.016 -0.084 -0.022
+e = 2  -0.142 0.035 -0.211 -0.072
+e = 3  -0.103 0.034 -0.169 -0.037
+Promedio de todos los efectos posteriores: -0.042 0.011
+```
+
+## Python
+
+```python
+a = p.pivot(index=["countyreal", "lpop", "g"], columns="year", values="lemp").reset_index()
+g_, n = a.g.to_numpy(), len(a)
+
+def att_gt(g, t):                                  # grupo g en el año t contra los nunca tratados
+    b = g - 1 if t >= g else t - 1                 # base: último año sin tratar (o el año anterior, en placebos)
+    i = np.isin(g_, [0, g]); G = (g_[i] == g).astype(float); X = a.loc[i, ["lpop"]].to_numpy()
+    dY = (a[t] - a[b]).to_numpy()[i]
+    mu0 = cruzar(dY, X, 34, 10, filas=G == 0, modelo=cubico); e = np.clip(cruzar(G, X, 34, 10, modelo=cubico), 0.01, 0.95)
+    w1 = G / G.mean(); w0 = e * (1 - G) / (1 - e); w0 = w0 / w0.mean(); r = dY - mu0; att = np.mean((w1 - w0) * r)
+    psi = np.zeros(n); psi[i] = n / i.sum() * (w1 * (r - np.mean(w1 * r)) - w0 * (r - np.mean(w0 * r)))
+    return att, psi                                # psi: contribución de cada condado, para sumar varianzas
+
+R_ = [(g, t - g, *att_gt(g, t)) for g in (2004, 2006, 2007) for t in range(2004, 2008)]
+
+def agrega(L):                                     # pesa por tamaño del grupo
+    w = np.array([(g_ == x[0]).sum() for x in L], float); w /= w.sum()
+    return sum(wi * x[2] for wi, x in zip(w, L)), np.std(sum(wi * x[3] for wi, x in zip(w, L)), ddof=1) / np.sqrt(n)
+
+ev = pd.DataFrame([agrega([x for x in R_ if x[1] == k]) for k in range(-3, 4)], index=[f"e = {k}" for k in range(-3, 4)], columns=["efecto", "se"])
+ev["ic_inf"], ev["ic_sup"] = ev.efecto - 1.96 * ev.se, ev.efecto + 1.96 * ev.se
+print(ev.round(3))
+print("Promedio de todos los efectos posteriores:", *np.round(agrega([x for x in R_ if x[1] >= 0]), 3))
+```
+
+```{.default .salida}
+        efecto     se  ic_inf  ic_sup
+e = -3   0.026  0.014  -0.002   0.053
+e = -2  -0.003  0.013  -0.028   0.022
+e = -1  -0.024  0.015  -0.053   0.004
+e = 0   -0.019  0.012  -0.042   0.003
+e = 1   -0.052  0.016  -0.084  -0.020
+e = 2   -0.143  0.035  -0.212  -0.073
+e = 3   -0.108  0.033  -0.172  -0.044
+Promedio de todos los efectos posteriores: -0.041 0.011
+```
+:::
+
+![Efecto según los años desde el aumento. En gris, los placebos antes del tratamiento.](../imagenes/evento.png){#fig-evento width=85%}
+
+El empleo juvenil cae 2% el primer año, 5% el segundo y entre 10% y 14% después. En promedio, $-4.2\%$ con un error estándar de 1.1 puntos. Dos cautelas:
+
+- Los efectos a 2 y 3 años salen **solo** de los 20 condados tratados en 2004. No son "el efecto de largo plazo" de todos, sino el de ese grupo.
+- Los placebos no son impecables. El de un año antes es $-0.022$, no significativo, pero tan grande como el efecto del primer año. Las tendencias paralelas son discutibles, y conviene decirlo junto al resultado.
+
+Para simplificar, los errores estándar toman como fijos los pesos de cada grupo.
+
+::: {.callout-important title="Lo que ML hace y no hace aquí"}
+ML puede estimar mejor $\mu_0(X)$ y $e(X)$ *dentro* de cada comparación. **No** corrige una regresión TWFE con pesos negativos ni hace paralelas unas tendencias que no lo son. Primero se escogen las comparaciones válidas y después el aprendiz.
 :::
 
 ## Regresión Discontinua
@@ -543,7 +682,7 @@ Ganar por poco aumenta el voto en la elección siguiente entre 7 y 8 puntos. El 
 | Diseño | Funciones que estima ML | Qué aporta ML | Qué **no** arregla |
 |:--|:--|:--|:--|
 | IV | $E[Y\mid X]$, $E[D\mid X]$, $E[Z\mid X]$ | Controles flexibles | Instrumento débil o inválido |
-| DiD | $E[\Delta Y\mid X, G=0]$, $P(G=1\mid X)$ | Tendencias paralelas dado $X$ | Tendencias no paralelas, pesos negativos |
+| DiD | $E[\Delta Y\mid X, G=0]$, $P(G=1\mid X)$ | Tendencias paralelas dado $X$ | Tendencias no paralelas, pesos negativos de TWFE |
 | RD | $E[Y\mid X]$ cerca del corte | Precisión | Manipulación de $R$ en el corte |
 
 ## Ejercicios

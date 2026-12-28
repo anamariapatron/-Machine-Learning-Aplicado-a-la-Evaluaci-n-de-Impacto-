@@ -136,6 +136,22 @@ print(round(rbind(diferencia_simple = fila(mean(Y[D == 1]) - mean(Y[D == 0]), sq
                   solo_regresion = c(reg, NA, NA, NA), solo_IPW = fila(y1 - y0, s(r)),
                   AIPW = a$res, TMLE = fila(mean(m1 - m0), s(psi)))))
 
+# %% sensibilidad
+residuos <- function(quitar = NULL) {              # residuos de DML, dejando por fuera alguna variable
+  Z <- X[, setdiff(colnames(X), quitar)]; set.seed(14); f <- sample(rep(1:5, length.out = length(Y))); l <- m <- numeric(length(Y))
+  for (j in 1:5) { te <- f == j; l[te] <- bosque_g(Z[!te, ], Y[!te], Z[te, ]); m[te] <- bosque_g(Z[!te, ], D[!te], Z[te, ]) }
+  rY <- Y - l; rD <- D - m; th <- sum(rD * rY) / sum(rD^2)
+  list(theta = th, v_eps = mean((rY - th * rD)^2), v_D = mean(rD^2))
+}
+b <- residuos(); S <- sqrt(b$v_eps / b$v_D)
+sesgo <- function(r2y, r2d) S * sqrt(r2y * r2d / (1 - r2d))      # cota del sesgo si falta un confusor
+q <- (b$theta / S)^2
+cat("Efecto:", round(b$theta), "  Valor de robustez:", round(100 * (sqrt(q^2 + 4 * q) - q) / 2, 1), "%\n")
+# ¿Qué tan fuerte sería un confusor "como el ingreso"? Lo quitamos y miramos cuánto explicaba
+print(round(t(sapply(c("inc", "age", "educ", "pira", "hown"), function(v) { c0 <- residuos(v)
+  r2y <- max(1 - b$v_eps / c0$v_eps, 0); r2d <- max(1 - b$v_D / c0$v_D, 0)
+  c(`r2_Y_%` = 100 * r2y, `r2_D_%` = 100 * r2d, sesgo_maximo = sesgo(r2y, r2d), efecto_sin_ella = c0$theta) })), 1))
+
 # ----------------------------------------------------------------------
 # SOLUCIONES DE LOS EJERCICIOS (cada una parte de cero)
 # ----------------------------------------------------------------------

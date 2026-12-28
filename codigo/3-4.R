@@ -56,6 +56,16 @@ eval  <- causal_forest(X[-tr, ], Yr[-tr], D[-tr], num.trees = 2000, seed = 74)
 prio$bosque <- predict(regla, X[-tr, ])$predictions
 print(rate(eval, prio))
 
+# %% graf
+gr <- causal_forest(X, Yr, D, clusters = f, num.trees = 2000, seed = 77); Sr <- predict(gr)$predictions; pr <- get_scores(gr)
+Gr <- ave(Sr, f, FUN = function(s) ceiling(5 * rank(s, ties.method = "first") / length(s)))
+g5 <- sapply(split(pr, Gr), function(v) c(mean(v), sd(v) / sqrt(length(v)))) / 1000
+toc <- function(o) { v <- pr[order(-o)]; (cumsum(v) / seq_along(v) - mean(v))[-(1:100)] / 1000 }; q <- (101:length(pr)) / length(pr)
+par(mfrow = c(1, 2)); plot(1:5, g5[1, ], pch = 19, col = "#0f6b66", ylim = range(0, g5[1, ] + 2 * g5[2, ], g5[1, ] - 2 * g5[2, ]), xlab = "Grupo por CATE predicho", ylab = "Efecto (miles de dólares)", main = "GATES")
+segments(1:5, g5[1, ] - 1.96 * g5[2, ], 1:5, g5[1, ] + 1.96 * g5[2, ], col = "#0f6b66", lwd = 2); abline(h = mean(pr) / 1000, lty = 2, col = "#d98a00")
+plot(q, toc(Sr), type = "l", lwd = 2, col = "#0f6b66", xlab = "Fracción tratada", ylab = "Ganancia sobre el ATE (miles)", main = "Curva TOC")
+lines(q, toc(X$inc), lwd = 2, col = "#d98a00"); abline(h = 0); legend("topright", c("bosque", "ingreso"), col = c("#0f6b66", "#d98a00"), lwd = 2, bty = "n")
+
 # %% shap
 # Valores de Shapley por simulación: ¿cuánto aporta cada variable al CATE de UNA persona?
 modelo <- causal_forest(X, Yr, D, num.trees = 1000, seed = 75)

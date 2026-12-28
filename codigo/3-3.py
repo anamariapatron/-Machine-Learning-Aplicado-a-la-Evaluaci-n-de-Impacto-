@@ -84,6 +84,17 @@ pf = pd.DataFrame(dict(age=[30, 45, 60], inc=[20000, 45000, 90000], educ=[12, 14
 lo, hi = cf.effect_interval(pf, alpha=0.05)
 print(pf[["age", "inc"]].assign(cate=cf.effect(pf), ic_inf=lo, ic_sup=hi).round(0).astype(int).to_string(index=False))
 
+# %% graf
+import matplotlib.pyplot as plt
+malla = pd.DataFrame(np.tile(X.median().to_numpy(), (40, 1)), columns=cols)                 # hogar "típico"
+malla["inc"] = np.linspace(X.inc.quantile(.05), X.inc.quantile(.95), 40)                    # solo cambia el ingreso
+lo, hi = cf.effect_interval(malla, alpha=0.05); m = malla.inc / 1000
+fig, ax = plt.subplots(figsize=(7, 3.8)); ax.fill_between(m, lo / 1000, hi / 1000, color="#0f6b66", alpha=0.18)
+ax.plot(m, cf.effect(malla) / 1000, color="#0f6b66", lw=3); ax.axhline(0, color="black", lw=0.8)
+ax.axhline(float(np.ravel(cf.ate_)[0]) / 1000, color="#d98a00", ls="--"); ax.text(m.min(), float(np.ravel(cf.ate_)[0]) / 1000 + 0.6, "ATE", color="#8a5800")
+ax.set_xlabel("Ingreso (miles de dólares)"); ax.set_ylabel("CATE (miles de dólares)")
+plt.show()
+
 # ----------------------------------------------------------------------
 # SOLUCIONES DE LOS EJERCICIOS (cada una parte de cero)
 # ----------------------------------------------------------------------

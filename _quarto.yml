@@ -38,7 +38,8 @@ book:
         - modulo-3/2-meta-learners.qmd
         - modulo-3/3-causal-tree-forest.qmd
         - modulo-3/4-validacion-heterogeneidad.qmd
-        - modulo-3/5-taller.qmd
+        - modulo-3/5-job-corps.qmd
+        - modulo-3/6-taller.qmd
     - part: modulo-4/index.qmd
       chapters:
         - modulo-4/1-construccion-contrafactuales.qmd

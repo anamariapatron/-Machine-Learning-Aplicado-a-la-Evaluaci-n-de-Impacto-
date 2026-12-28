@@ -382,9 +382,36 @@ DR  0.62  0.72  0.72  0.93  1.00
 ```
 :::
 
+![Distribución del CATE estimado por cada método con los mismos datos y el mismo aprendiz base.](../imagenes/meta-densidad.png){#fig-meta width=85%}
+
 Los cinco coinciden en el **promedio**, entre 7 y 8 mil dólares, y discrepan en la **dispersión**: la de R y DR es entre dos y cuatro veces la de S. Aun así ordenan a las personas de forma parecida, con correlaciones entre 0.6 y 0.9.
 
 Moraleja: el promedio es robusto, el efecto de cada persona no lo es. ¿Cuál de estas dispersiones es la verdadera? Mirando estas tablas no se puede saber. Se responde en 3.4.
+
+::: {.callout-note collapse="true" title="Código de la gráfica"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+colores <- c(S = "#7b8f8d", T = "#d98a00", X = "#0f6b66", R = "#c2452d", DR = "#5b4b9a")
+plot(NULL, xlim = c(-20, 50), ylim = c(0, 0.09), xlab = "CATE estimado (miles de dólares)", ylab = "Densidad")
+for (l in names(cate)) lines(density(cate[[l]] / 1000, bw = 1.5, from = -20, to = 50), col = colores[l], lwd = 2)
+abline(v = 0, lty = 3); legend("topright", names(cate), col = colores, lwd = 2, bty = "n")
+```
+
+## Python
+
+```python
+import matplotlib.pyplot as plt
+from scipy.stats import gaussian_kde
+colores = dict(S="#7b8f8d", T="#d98a00", X="#0f6b66", R="#c2452d", DR="#5b4b9a")
+u = np.linspace(-20, 50, 300); fig, ax = plt.subplots(figsize=(7, 3.8))
+for l in cate: v = cate[l] / 1000; ax.plot(u, gaussian_kde(v, 1.5 / v.std())(u), color=colores[l], lw=2.2, label=l)
+ax.axvline(0, color="black", ls=":"); ax.set_xlabel("CATE estimado (miles de dólares)"); ax.set_ylabel("Densidad"); ax.legend(frameon=False)
+plt.show()
+```
+:::
+:::
 
 ## Ejercicios
 

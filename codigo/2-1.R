@@ -47,6 +47,38 @@ pi_ <- rlasso(X, y)                              # post-lasso con penalidad plug
 cat("Variables elegidas:", which(pi_$beta != 0), "\n")
 cat("ECM fuera de muestra:", round(mean((yn - predict(pi_, Xn))^2), 2), "\n")
 
+# %% arbol
+library(rpart)
+set.seed(4)
+f <- function(x) sin(2 * x) + 0.5 * x                # la verdad
+x <- runif(200, 0, 5); y <- f(x) + rnorm(200, sd = 0.5)
+xn <- runif(5000, 0, 5); yn <- f(xn) + rnorm(5000, sd = 0.5)
+error <- function(prof) {
+  a <- rpart(y ~ x, data.frame(x, y), control = rpart.control(maxdepth = prof, cp = 0, minsplit = 2, minbucket = 1))
+  c(profundidad = prof, entrenamiento = mean((y - predict(a))^2), nuevos = mean((yn - predict(a, data.frame(x = xn)))^2))
+}
+print(round(t(sapply(c(1, 2, 3, 4, 6, 10, 15), error)), 2))
+cat("Mínimo posible: 0.25\n")
+
+# %% carrera_ml
+library(ranger); library(gbm); library(glmnet)
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+k <- read.csv(paste0(url, "pension401k.csv"))
+W <- k[, c("age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown")]
+aprendices <- list(
+  MCO      = function(X, y, Xn) predict(lm(y ~ ., X), Xn),
+  lasso    = function(X, y, Xn) { P <- function(d) model.matrix(~ .^2 + I(age^2) + I(inc^2) + I(educ^2), d)[, -1]
+                                  predict(cv.glmnet(P(X), y), P(Xn), s = "lambda.min") },
+  arbol    = function(X, y, Xn) predict(rpart(y ~ ., X, cp = 0.002), Xn),
+  bosque   = function(X, y, Xn) predict(ranger(y ~ ., data.frame(X, y), num.trees = 500, min.node.size = 50), Xn)$predictions,
+  boosting = function(X, y, Xn) predict(gbm(y ~ ., "gaussian", data.frame(X, y), n.trees = 300, interaction.depth = 3,
+                                            shrinkage = 0.03, n.minobsinnode = 25), Xn, n.trees = 300))
+set.seed(5); pl <- sample(rep(1:5, length.out = nrow(k)))
+r2 <- function(y, ap) { p <- numeric(length(y))
+  for (j in 1:5) p[pl == j] <- ap(W[pl != j, ], y[pl != j], W[pl == j, ])
+  1 - mean((y - p)^2) / var(y) }                      # R2 fuera de muestra
+print(round(t(sapply(aprendices, function(a) c(riqueza = r2(k$net_tfa, a), elegible = r2(k$e401, a)))), 3))
+
 # %% ingenuo
 library(hdm)
 set.seed(3)

@@ -14,10 +14,11 @@ title: "2.2 Double/Debiased Machine Learning (DML)"
 | Bloque | Minutos |
 |:--|--:|
 | Motivación y modelo parcialmente lineal | 10 |
-| De FWL a DML | 15 |
+| De FWL a DML | 10 |
 | El algoritmo, en código | 10 |
 | Tratamiento binario: el ATE | 10 |
 | Aplicación: 401(k), traslape y balance | 10 |
+| Sensibilidad a un confusor omitido | 5 |
 | Ejercicios 1 y 2 (el resto, para la casa) | 5 |
 :::
 
@@ -646,6 +647,92 @@ Los cuatro ajustes cuentan la misma historia: entre 7 600 y 8 900 dólares, me
 
 Que métodos distintos coincidan es tranquilizador, pero no prueba el supuesto de identificación: todos lo comparten.
 
+## ¿Y si falta un confusor?
+
+Es la primera pregunta que te van a hacer, y ningún método de ML la responde. Lo que sí se puede calcular es **qué tan fuerte tendría que ser** ese confusor para cambiar la conclusión [@cinelli2020; @longstory].
+
+Si falta una variable $A$, el sesgo en el modelo parcialmente lineal está acotado por
+
+$$
+|\text{sesgo}| \;\le\; S\,\sqrt{\frac{R^2_{Y}\; R^2_{D}}{1 - R^2_{D}}},
+\qquad
+S = \sqrt{\frac{E[\varepsilon^2]}{E[V^2]}},
+$$ {#eq-sensibilidad}
+
+donde $R^2_Y$ es la parte de lo que **queda** de $Y$ (después de $D$ y $X$) que explicaría $A$, y $R^2_D$ la parte de lo que queda de $D$ (después de $X$). Otra vez un producto: para hacer daño, $A$ tiene que ser fuerte **en las dos** ecuaciones.
+
+El **valor de robustez** resume todo en un número: la fuerza que necesitaría $A$, igual en ambas, para llevar el efecto a cero.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+residuos <- function(quitar = NULL) {              # residuos de DML, dejando por fuera alguna variable
+  Z <- X[, setdiff(colnames(X), quitar)]; set.seed(14); f <- sample(rep(1:5, length.out = length(Y))); l <- m <- numeric(length(Y))
+  for (j in 1:5) { te <- f == j; l[te] <- bosque_g(Z[!te, ], Y[!te], Z[te, ]); m[te] <- bosque_g(Z[!te, ], D[!te], Z[te, ]) }
+  rY <- Y - l; rD <- D - m; th <- sum(rD * rY) / sum(rD^2)
+  list(theta = th, v_eps = mean((rY - th * rD)^2), v_D = mean(rD^2))
+}
+b <- residuos(); S <- sqrt(b$v_eps / b$v_D)
+sesgo <- function(r2y, r2d) S * sqrt(r2y * r2d / (1 - r2d))      # cota del sesgo si falta un confusor
+q <- (b$theta / S)^2
+cat("Efecto:", round(b$theta), "  Valor de robustez:", round(100 * (sqrt(q^2 + 4 * q) - q) / 2, 1), "%\n")
+# ¿Qué tan fuerte sería un confusor "como el ingreso"? Lo quitamos y miramos cuánto explicaba
+print(round(t(sapply(c("inc", "age", "educ", "pira", "hown"), function(v) { c0 <- residuos(v)
+  r2y <- max(1 - b$v_eps / c0$v_eps, 0); r2d <- max(1 - b$v_D / c0$v_D, 0)
+  c(`r2_Y_%` = 100 * r2y, `r2_D_%` = 100 * r2d, sesgo_maximo = sesgo(r2y, r2d), efecto_sin_ella = c0$theta) })), 1))
+```
+
+```{.default .salida}
+Efecto: 9230   Valor de robustez: 7.3 %
+     r2_Y_% r2_D_% sesgo_maximo efecto_sin_ella
+inc    13.0    3.6       8446.9         13036.3
+age     3.0    0.0          0.0          8888.9
+educ    0.0    0.1          0.0          9741.4
+pira    4.4    0.0          0.0          9638.1
+hown    0.1    0.0         67.0          9924.2
+```
+
+## Python
+
+```python
+def residuos(quitar=None):                                 # residuos de DML, dejando por fuera alguna variable
+    Z = k[[c for c in controles if c != quitar]].to_numpy(float); l, m = np.zeros((2, len(Y)))
+    for tr, te in KFold(5, shuffle=True, random_state=14).split(Z):
+        l[te], m[te] = clone(bosque_g).fit(Z[tr], Y[tr]).predict(Z[te]), clone(bosque_g).fit(Z[tr], D[tr]).predict(Z[te])
+    rY, rD = Y - l, D - m; th = rD @ rY / (rD @ rD)
+    return th, np.mean((rY - th * rD)**2), np.mean(rD**2)
+
+theta, v_eps, v_D = residuos(); S = np.sqrt(v_eps / v_D)
+sesgo = lambda r2y, r2d: S * np.sqrt(r2y * r2d / (1 - r2d))    # cota del sesgo si falta un confusor
+q = (theta / S)**2
+print("Efecto:", round(theta), "  Valor de robustez:", round(100 * (np.sqrt(q**2 + 4*q) - q) / 2, 1), "%")
+# ¿Qué tan fuerte sería un confusor "como el ingreso"? Lo quitamos y miramos cuánto explicaba
+filas = {}
+for v in ["inc", "age", "educ", "pira", "hown"]:
+    t0, e0, d0 = residuos(v); r2y, r2d = max(1 - v_eps / e0, 0), max(1 - v_D / d0, 0)
+    filas[v] = {"r2_Y_%": 100 * r2y, "r2_D_%": 100 * r2d, "sesgo_maximo": sesgo(r2y, r2d), "efecto_sin_ella": t0}
+print(pd.DataFrame(filas).T.round(1))
+```
+
+```{.default .salida}
+Efecto: 8687   Valor de robustez: 6.8 %
+      r2_Y_%  r2_D_%  sesgo_maximo  efecto_sin_ella
+inc      9.4     4.1        7868.3          12973.0
+age      2.1     0.1         679.5           8192.5
+educ     0.3     0.3         420.1           8878.9
+pira     5.7     0.1        1112.5           8936.1
+hown     1.4     0.5         988.7           9318.4
+```
+:::
+
+El valor de robustez es de cerca de 7%: un confusor que explicara 7% de lo que queda de la riqueza **y** 7% de lo que queda de la elegibilidad podría borrar el efecto. ¿Eso es mucho o poco? Un porcentaje suelto no dice nada, así que se compara con variables que sí tenemos.
+
+- Un confusor **tan fuerte como el ingreso** (después de controlar por lo demás) generaría un sesgo de hasta unos 8 000 dólares. Casi borra el efecto, pero no alcanza.
+- Uno tan fuerte como la edad, la educación o tener vivienda propia movería el resultado en mil dólares o menos.
+
+La conclusión honesta: *para anular el resultado tendría que faltar algo tan importante como el ingreso mismo*. ¿Existe? Las ganas de ahorrar son el candidato obvio. Ese debate ya no es estadístico, pero ahora tiene una vara para medirse. Los ceros de la tabla son variables que, dadas las demás, no mejoran la predicción.
+
 ### Con un paquete
 
 En la práctica puedes usar `DoubleML`, que existe para Python y para R. Aquí en Python:
@@ -662,8 +749,8 @@ print(pd.concat([plr.summary, irm.summary], keys=["PLR", "ATE"]).droplevel(1)[["
 
 ```{.default .salida}
        coef  std err   2.5 %   97.5 %
-PLR  8875.0   1340.0  6249.0  11501.0
-ATE  7894.0   1151.0  5637.0  10150.0
+PLR  8872.0   1340.0  6246.0  11497.0
+ATE  7798.0   1167.0  5512.0  10085.0
 ```
 
 
@@ -791,6 +878,8 @@ En Python basta con `GradientBoostingRegressor(n_estimators=200, max_depth=3, le
 :::
 
 ## Para leer más
+
+- @cinelli2020 y @longstory, análisis de sensibilidad. En R y Stata está el paquete `sensemakr`.
 
 - @vanderlaan2006, el artículo original de TMLE.
 

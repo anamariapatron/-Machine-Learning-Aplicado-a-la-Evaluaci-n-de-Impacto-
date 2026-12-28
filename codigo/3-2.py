@@ -80,6 +80,15 @@ print(cate.agg(["mean", "std", lambda t: t.quantile(.1), lambda t: t.quantile(.9
           .set_axis(["media", "desv_est", "p10", "p90"]).round(0).astype(int))
 print("Correlación entre métodos:"); print(cate.corr().round(2))
 
+# %% graf
+import matplotlib.pyplot as plt
+from scipy.stats import gaussian_kde
+colores = dict(S="#7b8f8d", T="#d98a00", X="#0f6b66", R="#c2452d", DR="#5b4b9a")
+u = np.linspace(-20, 50, 300); fig, ax = plt.subplots(figsize=(7, 3.8))
+for l in cate: v = cate[l] / 1000; ax.plot(u, gaussian_kde(v, 1.5 / v.std())(u), color=colores[l], lw=2.2, label=l)
+ax.axvline(0, color="black", ls=":"); ax.set_xlabel("CATE estimado (miles de dólares)"); ax.set_ylabel("Densidad"); ax.legend(frameon=False)
+plt.show()
+
 # ----------------------------------------------------------------------
 # SOLUCIONES DE LOS EJERCICIOS (cada una parte de cero)
 # ----------------------------------------------------------------------

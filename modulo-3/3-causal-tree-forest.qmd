@@ -298,7 +298,7 @@ print("ATE verdadero en la muestra:", round(tau.mean(), 3))
    x2  verdadero  estimado  ic_inf  ic_sup
 -1.50       1.00      1.08    0.85    1.32
 -0.75       1.09      1.15    0.82    1.48
- 0.00       2.00      2.04    1.85    2.23
+ 0.00       2.00      2.04    1.84    2.23
  0.75       2.91      2.84    2.66    3.02
  1.50       3.00      2.92    2.75    3.10
 ATE doblemente robusto: [1.982]  error estándar: [0.042]
@@ -355,9 +355,9 @@ print("Cuantiles del CATE:", np.quantile(tau, [.05, .25, .5, .75, .95]).round())
 ```
 
 ```{.default .salida}
-ATE: [7816.]  error estándar: [1153.]
+ATE: [7815.]  error estándar: [1153.]
 ATT: [9760.]  error estándar: [2182.]
-Cuantiles del CATE: [ -937.  2597.  5757. 11266. 25092.]
+Cuantiles del CATE: [ -938.  2597.  5757. 11266. 25084.]
 ```
 :::
 
@@ -443,6 +443,46 @@ print(pf[["age", "inc"]].assign(cate=cf.effect(pf), ic_inf=lo, ic_sup=hi).round(
 :::
 
 Para el hogar joven de ingreso bajo no se puede descartar un efecto nulo. Para el de ingreso medio el efecto es claro, de unos 11 mil dólares. Para el de 60 años con ingreso alto la estimación puntual es la mayor, pero su intervalo es enorme e incluye el cero: hay pocos hogares así y su riqueza varía muchísimo. **Un CATE grande no es lo mismo que un CATE bien estimado.**
+
+### Cómo cambia el efecto con el ingreso
+
+Fijamos las demás variables en su mediana y movemos solo el ingreso:
+
+![CATE del bosque causal para un hogar típico, con intervalo de 95% punto a punto. La línea punteada es el ATE.](../imagenes/cate-ingreso.png){#fig-cate-ingreso width=85%}
+
+Hasta unos 45 mil dólares de ingreso el efecto es casi plano, entre 2 y 10 mil, alrededor o por debajo del promedio. Después salta a unos 20 mil y se queda ahí. Una regresión con la interacción lineal $D \times \text{ingreso}$ habría dibujado una recta y perdido ese escalón.
+
+La banda se abre a la derecha porque hay pocos hogares ricos y su riqueza varía mucho. Los picos pequeños son ruido del bosque, no hallazgos. Y recuerda que la gráfica describe a un hogar *típico* al que solo le cambia el ingreso; en los datos reales, el ingreso se mueve junto con la educación, la edad y la vivienda.
+
+::: {.callout-note collapse="true" title="Código de la gráfica"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+malla <- X[rep(1, 40), ]; for (v in names(X)) malla[[v]] <- median(X[[v]])       # hogar "típico"
+malla$inc <- seq(quantile(X$inc, .05), quantile(X$inc, .95), length.out = 40)     # solo cambia el ingreso
+p <- predict(cf, malla, estimate.variance = TRUE); se <- sqrt(p$variance.estimates); m <- malla$inc / 1000
+plot(m, p$predictions / 1000, type = "l", lwd = 3, col = "#0f6b66", ylim = range((p$predictions - 1.96 * se) / 1000, (p$predictions + 1.96 * se) / 1000),
+     xlab = "Ingreso (miles de dólares)", ylab = "CATE (miles de dólares)")
+polygon(c(m, rev(m)), c(p$predictions - 1.96 * se, rev(p$predictions + 1.96 * se)) / 1000, col = "#0f6b6633", border = NA); abline(h = 0)
+abline(h = average_treatment_effect(cf)[1] / 1000, lty = 2, col = "#d98a00")
+```
+
+## Python
+
+```python
+import matplotlib.pyplot as plt
+malla = pd.DataFrame(np.tile(X.median().to_numpy(), (40, 1)), columns=cols)                 # hogar "típico"
+malla["inc"] = np.linspace(X.inc.quantile(.05), X.inc.quantile(.95), 40)                    # solo cambia el ingreso
+lo, hi = cf.effect_interval(malla, alpha=0.05); m = malla.inc / 1000
+fig, ax = plt.subplots(figsize=(7, 3.8)); ax.fill_between(m, lo / 1000, hi / 1000, color="#0f6b66", alpha=0.18)
+ax.plot(m, cf.effect(malla) / 1000, color="#0f6b66", lw=3); ax.axhline(0, color="black", lw=0.8)
+ax.axhline(float(np.ravel(cf.ate_)[0]) / 1000, color="#d98a00", ls="--"); ax.text(m.min(), float(np.ravel(cf.ate_)[0]) / 1000 + 0.6, "ATE", color="#8a5800")
+ax.set_xlabel("Ingreso (miles de dólares)"); ax.set_ylabel("CATE (miles de dólares)")
+plt.show()
+```
+:::
+:::
 
 ## Ejercicios
 
