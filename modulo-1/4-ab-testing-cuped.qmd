@@ -1,0 +1,53 @@
+---
+title: "1.4 A/B Testing y CUPED"
+---
+
+::: {.objetivo}
+**Al final de este tema podrás:** por escribir.
+:::
+
+## Motivación
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## A/B Testing
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## CUPED
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Ejemplo en código
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+# Código en R
+```
+
+## Python
+
+```python
+# Código en Python
+```
+:::
+
+## Ejercicios
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Para leer más
+
+::: {.pendiente}
+Por escribir.
+:::

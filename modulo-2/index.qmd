@@ -1,0 +1,18 @@
+---
+title: "Módulo 2. Machine Learning para fortalecer la estimación causal"
+---
+
+::: {.autores}
+A cargo de Ana María Patrón Piñerez
+:::
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Temas
+
+1. [Alta dimensionalidad y regularización](1-alta-dimensionalidad.qmd)
+2. [Double/Debiased Machine Learning (DML)](2-dml.qmd)
+3. [Cross-fitting y ortogonalidad](3-cross-fitting-ortogonalidad.qmd)
+4. [Aplicaciones de DML](4-aplicaciones-dml.qmd)

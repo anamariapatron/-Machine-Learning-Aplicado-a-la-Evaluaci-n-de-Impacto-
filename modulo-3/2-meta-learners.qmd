@@ -1,0 +1,71 @@
+---
+title: "3.2 Meta-learners"
+---
+
+::: {.objetivo}
+**Al final de este tema podrás:** por escribir.
+:::
+
+## Motivación
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## S-learner
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## T-learner
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## X-learner
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## R-learner
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## DR-learner
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Ejemplo en código
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+# Código en R
+```
+
+## Python
+
+```python
+# Código en Python
+```
+:::
+
+## Ejercicios
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Para leer más
+
+::: {.pendiente}
+Por escribir.
+:::

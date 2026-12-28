@@ -1,0 +1,61 @@
+---
+title: "Guía de edición"
+---
+
+Página para los autores. Para quitarla del libro, borra las líneas `appendices` y `guia-de-edicion.qmd` en `_quarto.yml`.
+
+## Dónde va cada cosa
+
+Cada tema es un archivo `.qmd` dentro de la carpeta de su módulo. Reemplaza cada bloque como este por tu texto:
+
+```markdown
+::: {.pendiente}
+Por escribir.
+:::
+```
+
+## Ecuaciones
+
+```markdown
+$$
+Y_i = \theta D_i + g(X_i) + \varepsilon_i
+$$ {#eq-plm}
+
+Como muestra la @eq-plm, ...
+```
+
+$$
+Y_i = \theta D_i + g(X_i) + \varepsilon_i
+$$ {#eq-plm}
+
+Como muestra la @eq-plm, el parámetro de interés es $\theta$.
+
+## Recuadros
+
+```markdown
+::: {.callout-note title="Definición"}
+Texto de la definición.
+:::
+```
+
+::: {.callout-note title="Definición"}
+Texto de la definición.
+:::
+
+También hay `callout-tip`, `callout-warning` y `callout-important`.
+
+## Figuras
+
+Guarda la imagen en `imagenes/` y escribe:
+
+```markdown
+![Descripción de la figura](../imagenes/mi-figura.png){#fig-mi-figura}
+```
+
+## Citas
+
+Agrega la referencia en BibTeX a `referencias.bib` y cítala con su clave: `@chernozhukov2018` produce @chernozhukov2018.
+
+## Código
+
+Los bloques `r` y `python` se muestran, pero no se ejecutan. Pega el resultado como tabla o figura.

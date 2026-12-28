@@ -1,0 +1,59 @@
+---
+title: "4.3 Datos faltantes: MCAR, MAR y MNAR"
+---
+
+::: {.objetivo}
+**Al final de este tema podrás:** por escribir.
+:::
+
+## Motivación
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Missing Completely At Random (MCAR)
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Missing At Random (MAR)
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Missing Not At Random (MNAR)
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Ejemplo en código
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+# Código en R
+```
+
+## Python
+
+```python
+# Código en Python
+```
+:::
+
+## Ejercicios
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Para leer más
+
+::: {.pendiente}
+Por escribir.
+:::

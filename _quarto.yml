@@ -1,0 +1,67 @@
+project:
+  type: book
+  output-dir: _book
+
+lang: es
+
+book:
+  title: "Evaluación de Impacto con Machine Learning"
+  subtitle: "Causal Machine Learning para economía"
+  author:
+    - Ana María Patrón Piñerez
+    - Alejandro Sarasti
+  search: true
+  page-navigation: true
+  sidebar:
+    style: docked
+    collapse-level: 1
+  repo-url: https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-
+  repo-actions: [edit]
+  chapters:
+    - index.qmd
+    - part: modulo-1/index.qmd
+      chapters:
+        - modulo-1/1-resultados-potenciales.qmd
+        - modulo-1/2-dags-identificacion.qmd
+        - modulo-1/3-predictivo-vs-causal.qmd
+        - modulo-1/4-ab-testing-cuped.qmd
+    - part: modulo-2/index.qmd
+      chapters:
+        - modulo-2/1-alta-dimensionalidad.qmd
+        - modulo-2/2-dml.qmd
+        - modulo-2/3-cross-fitting-ortogonalidad.qmd
+        - modulo-2/4-aplicaciones-dml.qmd
+    - part: modulo-3/index.qmd
+      chapters:
+        - modulo-3/1-ate-vs-cate.qmd
+        - modulo-3/2-meta-learners.qmd
+        - modulo-3/3-causal-tree-forest.qmd
+        - modulo-3/4-validacion-heterogeneidad.qmd
+    - part: modulo-4/index.qmd
+      chapters:
+        - modulo-4/1-construccion-contrafactuales.qmd
+        - modulo-4/2-control-sintetico-sdid.qmd
+        - modulo-4/3-datos-faltantes.qmd
+        - modulo-4/4-imputacion-sensibilidad.qmd
+    - part: modulo-5/index.qmd
+      chapters:
+        - modulo-5/1-focalizacion.qmd
+        - modulo-5/2-aipw-policy-learning.qmd
+        - modulo-5/3-policy-trees.qmd
+        - modulo-5/4-asignacion-recursos.qmd
+        - modulo-5/5-spillovers-produccion.qmd
+    - referencias.qmd
+  appendices:
+    - guia-de-edicion.qmd
+
+bibliography: referencias.bib
+
+format:
+  html:
+    theme: [cosmo, tema.scss]
+    toc: true
+    toc-title: "En esta página"
+    number-sections: false
+    code-copy: true
+    code-overflow: scroll
+    html-math-method: mathjax

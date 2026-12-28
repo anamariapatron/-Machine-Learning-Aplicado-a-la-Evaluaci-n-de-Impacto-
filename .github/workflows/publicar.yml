@@ -1,0 +1,33 @@
+name: Publicar libro
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: quarto-dev/quarto-actions/setup@v2
+        with:
+          version: 1.6.42
+      - run: quarto render
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _book
+      - id: deployment
+        uses: actions/deploy-pages@v4

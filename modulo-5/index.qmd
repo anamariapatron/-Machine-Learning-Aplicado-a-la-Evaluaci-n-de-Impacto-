@@ -1,0 +1,19 @@
+---
+title: "Módulo 5. De la evaluación a la toma de decisiones"
+---
+
+::: {.autores}
+A cargo de Ana María Patrón Piñerez y Alejandro Sarasti
+:::
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Temas
+
+1. [Heterogeneidad y focalización](1-focalizacion.qmd)
+2. [AIPW y Policy Learning](2-aipw-policy-learning.qmd)
+3. [Policy Trees](3-policy-trees.qmd)
+4. [Asignación de recursos bajo restricciones](4-asignacion-recursos.qmd)
+5. [Spillovers y políticas en producción](5-spillovers-produccion.qmd)

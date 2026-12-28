@@ -1,0 +1,53 @@
+---
+title: "4.2 Control Sintético y Synthetic Differences in Differences"
+---
+
+::: {.objetivo}
+**Al final de este tema podrás:** por escribir.
+:::
+
+## Motivación
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Control Sintético
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Synthetic Differences in Differences
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Ejemplo en código
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+# Código en R
+```
+
+## Python
+
+```python
+# Código en Python
+```
+:::
+
+## Ejercicios
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Para leer más
+
+::: {.pendiente}
+Por escribir.
+:::

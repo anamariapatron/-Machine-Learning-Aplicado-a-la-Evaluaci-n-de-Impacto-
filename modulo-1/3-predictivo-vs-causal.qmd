@@ -1,0 +1,59 @@
+---
+title: "1.3 Predictive Machine Learning vs. Causal Machine Learning"
+---
+
+::: {.objetivo}
+**Al final de este tema podrás:** por escribir.
+:::
+
+## Motivación
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Predictive Machine Learning
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Causal Machine Learning
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Cuándo usar cada uno
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Ejemplo en código
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+# Código en R
+```
+
+## Python
+
+```python
+# Código en Python
+```
+:::
+
+## Ejercicios
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Para leer más
+
+::: {.pendiente}
+Por escribir.
+:::

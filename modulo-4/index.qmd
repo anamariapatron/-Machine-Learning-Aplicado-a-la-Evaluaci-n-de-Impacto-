@@ -1,0 +1,18 @@
+---
+title: "Módulo 4. Construcción de contrafactuales y tratamiento de datos complejos"
+---
+
+::: {.autores}
+A cargo de Alejandro Sarasti
+:::
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Temas
+
+1. [Construcción de contrafactuales](1-construccion-contrafactuales.qmd)
+2. [Control Sintético y Synthetic Differences in Differences](2-control-sintetico-sdid.qmd)
+3. [Datos faltantes: MCAR, MAR y MNAR](3-datos-faltantes.qmd)
+4. [Imputación y análisis de sensibilidad](4-imputacion-sensibilidad.qmd)

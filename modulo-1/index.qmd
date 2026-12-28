@@ -1,0 +1,18 @@
+---
+title: "Módulo 1. Fundamentos de la evaluación causal y Machine Learning"
+---
+
+::: {.autores}
+A cargo de Alejandro Sarasti
+:::
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Temas
+
+1. [Resultados potenciales y contrafactuales](1-resultados-potenciales.qmd)
+2. [DAGs y supuestos de identificación](2-dags-identificacion.qmd)
+3. [Predictive Machine Learning vs. Causal Machine Learning](3-predictivo-vs-causal.qmd)
+4. [A/B Testing y CUPED](4-ab-testing-cuped.qmd)

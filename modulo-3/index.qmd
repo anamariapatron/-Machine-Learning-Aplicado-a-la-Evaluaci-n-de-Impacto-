@@ -1,0 +1,18 @@
+---
+title: "Módulo 3. Comprendiendo para quiénes funcionan las intervenciones"
+---
+
+::: {.autores}
+A cargo de Ana María Patrón Piñerez
+:::
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Temas
+
+1. [ATE vs. CATE](1-ate-vs-cate.qmd)
+2. [Meta-learners](2-meta-learners.qmd)
+3. [Causal Tree y Causal Forest](3-causal-tree-forest.qmd)
+4. [Validación e interpretación de heterogeneidad](4-validacion-heterogeneidad.qmd)

@@ -1,0 +1,98 @@
+---
+title: "Evaluación de Impacto con Machine Learning"
+---
+
+```{=html}
+<figure class="portada">
+<svg viewBox="0 0 1200 330" role="img" aria-label="Una serie que, tras la intervención, se separa de su contrafactual. La distancia entre ambas es el efecto causal.">
+<rect width="1200" height="330" fill="#0f3d3e"/>
+<rect x="420" width="780" height="330" fill="#14504f"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M420,217.8 L435,215.1 L450,213.3 L465,212.2 L480,211.2 L495,210.1 L510,208.5 L525,206.3 L540,203.5 L555,200.2 L570,196.5 L585,192.8 L600,189.3 L615,186.3 L630,183.7 L645,181.5 L660,179.9 L675,178.4 L690,177.1 L705,175.6 L720,174.0 L735,172.3 L750,170.7 L765,169.1 L780,167.6 L795,166.1 L810,164.7 L825,163.2 L840,161.8 L855,160.5 L870,159.2 L885,157.9 L900,156.6 L915,155.3 L930,154.1 L945,152.9 L960,151.7" stroke="#8fd3c8" stroke-width="2" opacity=".55"/><path d="M420,217.8 L435,213.2 L450,209.7 L465,206.8 L480,204.3 L495,201.8 L510,198.8 L525,195.3 L540,191.3 L555,186.8 L570,182.1 L585,177.5 L600,173.1 L615,169.1 L630,165.7 L645,162.8 L660,160.4 L675,158.3 L690,156.3 L705,154.3 L720,152.2 L735,150.0 L750,147.9 L765,145.8 L780,143.9 L795,142.0 L810,140.2 L825,138.4 L840,136.7 L855,135.0 L870,133.4 L885,131.8 L900,130.3 L915,128.8 L930,127.4 L945,126.0 L960,124.6" stroke="#8fd3c8" stroke-width="2" opacity=".55"/><path d="M420,217.8 L435,211.3 L450,206.0 L465,201.5 L480,197.5 L495,193.4 L510,189.1 L525,184.3 L540,179.1 L555,173.5 L570,167.8 L585,162.1 L600,156.8 L615,152.0 L630,147.7 L645,144.1 L660,141.0 L675,138.2 L690,135.6 L705,133.0 L720,130.3 L735,127.6 L750,125.0 L765,122.5 L780,120.1 L795,117.9 L810,115.7 L825,113.5 L840,111.5 L855,109.5 L870,107.6 L885,105.8 L900,104.0 L915,102.3 L930,100.6 L945,99.0 L960,97.4" stroke="#8fd3c8" stroke-width="2" opacity=".55"/><path d="M420,217.8 L435,207.5 L450,198.6 L465,190.9 L480,183.7 L495,176.7 L510,169.7 L525,162.3 L540,154.7 L555,146.9 L570,139.0 L585,131.4 L600,124.2 L615,117.7 L630,111.8 L645,106.7 L660,102.1 L675,98.0 L690,94.2 L705,90.4 L720,86.6 L735,82.8 L750,79.3 L765,75.9 L780,72.7 L795,69.6 L810,66.7 L825,63.9 L840,61.2 L855,58.6 L870,56.1 L885,53.8 L900,51.5 L915,49.3 L930,47.2 L945,45.1 L960,43.2" stroke="#8fd3c8" stroke-width="2" opacity=".55"/><path d="M420,217.8 L435,205.6 L450,195.0 L465,185.5 L480,176.8 L495,168.4 L510,160.0 L525,151.3 L540,142.5 L555,133.6 L570,124.7 L585,116.0 L600,107.9 L615,100.5 L630,93.8 L645,87.9 L660,82.7 L675,77.9 L690,73.4 L705,69.1 L720,64.7 L735,60.5 L750,56.4 L765,52.6 L780,49.0 L795,45.5 L810,42.2 L825,39.0 L840,36.0 L855,33.1 L870,30.4 L885,27.7 L900,25.2 L915,22.8 L930,20.4 L945,18.2 L960,16.0" stroke="#8fd3c8" stroke-width="2" opacity=".55"/>
+<path d="M0,250.0 L14,251.7 L28,253.0 L42,253.7 L56,253.6 L70,252.5 L84,250.6 L98,247.9 L112,244.6 L126,241.2 L140,238.0 L154,235.2 L168,233.2 L182,232.1 L196,231.9 L210,232.6 L224,233.9 L238,235.6 L252,237.3 L266,238.6 L280,239.4 L294,239.3 L308,238.3 L322,236.4 L336,233.7 L350,230.5 L364,227.1 L378,223.8 L392,221.0 L406,219.0 L420,217.8" stroke="#fff" stroke-width="5"/>
+<path d="M420,217.8 L435,217.9 L450,218.8 L465,220.2 L480,221.6 L495,222.6 L510,223.1 L525,222.8 L540,221.8 L555,220.1 L570,218.1 L585,215.9 L600,213.8 L615,212.0 L630,210.6 L645,209.6 L660,209.0 L675,208.6 L690,208.2 L705,207.6 L720,206.8 L735,205.9 L750,205.0 L765,204.1 L780,203.2 L795,202.3 L810,201.4 L825,200.5 L840,199.6 L855,198.7 L870,197.8 L885,196.9 L900,196.0 L915,195.1 L930,194.2 L945,193.3 L960,192.4" stroke="#fff" stroke-width="4" stroke-dasharray="3 13"/>
+<path d="M420,217.8 L435,209.4 L450,202.3 L465,196.2 L480,190.6 L495,185.1 L510,179.4 L525,173.3 L540,166.9 L555,160.2 L570,153.4 L585,146.8 L600,140.5 L615,134.8 L630,129.8 L645,125.4 L660,121.6 L675,118.1 L690,114.9 L705,111.7 L720,108.4 L735,105.2 L750,102.2 L765,99.2 L780,96.4 L795,93.7 L810,91.2 L825,88.7 L840,86.3 L855,84.1 L870,81.9 L885,79.8 L900,77.7 L915,75.8 L930,73.9 L945,72.1 L960,70.3" stroke="#ffc145" stroke-width="6"/>
+<path d="M420 40V300" stroke="#fff" stroke-width="2" opacity=".6"/>
+</g>
+<g font-size="25" fill="#fff"><text x="408" y="60" text-anchor="end">Intervención</text>
+<text x="980" y="78" fill="#ffc145" font-weight="600">Observado</text><text x="980" y="200">Contrafactual</text>
+<text x="980" y="139" fill="#8fd3c8">Efecto causal</text></g>
+</svg>
+</figure>
+```
+
+## Sobre este libro {.unnumbered}
+
+::: {.pendiente}
+Por escribir.
+:::
+
+## Módulos {.unnumbered}
+
+::: {.mapa}
+::: {.modulo}
+[1]{.num}
+
+::: {.cuerpo}
+### [Fundamentos de la evaluación causal y Machine Learning](modulo-1/index.qmd)
+
+Resultados potenciales y contrafactuales · DAGs y supuestos de identificación · Predictive Machine Learning vs. Causal Machine Learning · A/B Testing y CUPED
+
+[Alejandro Sarasti]{.quien}
+:::
+:::
+
+::: {.modulo}
+[2]{.num}
+
+::: {.cuerpo}
+### [Machine Learning para fortalecer la estimación causal](modulo-2/index.qmd)
+
+Alta dimensionalidad y regularización · Double/Debiased Machine Learning (DML) · Cross-fitting y ortogonalidad · Aplicaciones de DML
+
+[Ana María Patrón Piñerez]{.quien}
+:::
+:::
+
+::: {.modulo}
+[3]{.num}
+
+::: {.cuerpo}
+### [Comprendiendo para quiénes funcionan las intervenciones](modulo-3/index.qmd)
+
+ATE vs. CATE · Meta-learners · Causal Tree y Causal Forest · Validación e interpretación de heterogeneidad
+
+[Ana María Patrón Piñerez]{.quien}
+:::
+:::
+
+::: {.modulo}
+[4]{.num}
+
+::: {.cuerpo}
+### [Construcción de contrafactuales y tratamiento de datos complejos](modulo-4/index.qmd)
+
+Construcción de contrafactuales · Control Sintético y Synthetic Differences in Differences · Datos faltantes: MCAR, MAR y MNAR · Imputación y análisis de sensibilidad
+
+[Alejandro Sarasti]{.quien}
+:::
+:::
+
+::: {.modulo}
+[5]{.num}
+
+::: {.cuerpo}
+### [De la evaluación a la toma de decisiones](modulo-5/index.qmd)
+
+Heterogeneidad y focalización · AIPW y Policy Learning · Policy Trees · Asignación de recursos bajo restricciones · Spillovers y políticas en producción
+
+[Ana María Patrón Piñerez y Alejandro Sarasti]{.quien}
+:::
+:::
+
+:::
+
+## Cómo citar {.unnumbered}
+
+::: {.pendiente}
+Por escribir.
+:::

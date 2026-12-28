@@ -1,0 +1,35 @@
+/*-- scss:defaults --*/
+@import url("https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap");
+$font-family-sans-serif: "Figtree", system-ui, sans-serif;
+$body-color: #17292a;
+$primary: #0f6b66;
+$link-color: #0f6b66;
+$sidebar-bg: #eef5f3;
+$sidebar-fg: #2b4445;
+$sidebar-hl: #0f6b66;
+$font-size-root: 17px;
+$h1-font-size: 2.3rem;
+$h2-font-size: 1.55rem;
+$h3-font-size: 1.2rem;
+
+/*-- scss:rules --*/
+h1, h2, h3 { font-weight: 600; text-wrap: balance; }
+h2 { border-bottom: 0; margin-top: 2.4rem; }
+.sidebar-title a { font-weight: 700; line-height: 1.25; }
+
+.portada { margin: 1rem 0 2rem; }
+.portada svg { width: 100%; height: auto; display: block; border-radius: 6px; font-family: inherit; }
+
+.autores { color: #48605f; font-weight: 500; margin-bottom: 1.5rem; }
+.objetivo { background: #e2f1ee; padding: 1rem 1.25rem; border-radius: 6px; margin-bottom: 1.5rem; }
+.objetivo p:last-child, .pendiente p:last-child { margin: 0; }
+.pendiente { border: 1.5px dashed #9db8b5; border-radius: 6px; padding: .8rem 1.25rem; color: #526b69; margin-bottom: 1rem; }
+
+.modulo { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); padding: 1.3rem 0; border-top: 1px solid #cbdcd9; }
+.modulo > p { margin: 0; }
+.modulo .num { font-size: 2.4rem; font-weight: 700; line-height: 1; color: #0f6b66; }
+.modulo h3 { margin: 0 0 .4rem; }
+.modulo h3 a { color: inherit; text-decoration: none; }
+.modulo h3 a:hover { text-decoration: underline; }
+.modulo p { margin-bottom: .4rem; }
+.modulo .quien { color: #48605f; font-size: .92rem; font-weight: 500; }
