@@ -20,23 +20,9 @@ title: "Evaluación de Impacto con Machine Learning"
 </figure>
 ```
 
-## Sobre este libro {.unnumbered}
+Este libro acompaña un curso que integra la evaluación de impacto con herramientas modernas de Inteligencia Artificial y Machine Learning. La pregunta de fondo es **qué funciona, para quién funciona y bajo qué condiciones**.
 
-Las organizaciones públicas y privadas toman cada vez más decisiones basadas en evidencia. Sin embargo, la creciente disponibilidad de datos y la complejidad de los problemas actuales han puesto en evidencia las limitaciones de los enfoques tradicionales para evaluar programas, proyectos y políticas. Hoy es posible complementar estas metodologías con herramientas de Inteligencia Artificial y Machine Learning que permiten descubrir patrones, aprovechar grandes volúmenes de información y generar evidencia más útil para la toma de decisiones.
-
-Este libro acompaña un curso que integra la evaluación de impacto con esas herramientas, para mostrar cómo pueden fortalecer el análisis, hacer las evaluaciones más robustas y apoyar decisiones más informadas. El foco no está en enseñar Machine Learning como un fin en sí mismo, sino en comprender cuándo y cómo utilizarlo para responder preguntas más complejas, identificar efectos diferenciados y generar evidencia aplicada a la formulación y mejora de programas, proyectos y políticas.
-
-La pregunta de fondo es **qué funciona, para quién funciona y bajo qué condiciones**. Con lo aprendido podrás analizar información compleja, abordar desafíos frecuentes en la evaluación de impacto, como la construcción de contrafactuales y el tratamiento de datos incompletos, e interpretar los resultados para mejorar la focalización de recursos, el diseño de intervenciones y la toma de decisiones.
-
-## Qué aprenderás {.unnumbered}
-
-Al finalizar el curso estarás en capacidad de:
-
-1. Incorporar herramientas modernas de Inteligencia Artificial y Machine Learning para fortalecer la evaluación de impacto de programas, políticas y proyectos, ampliando las capacidades de análisis en contextos con múltiples variables, relaciones complejas y grandes volúmenes de información.
-2. Formular preguntas de evaluación e identificar los supuestos necesarios para estimar efectos causales de programas, proyectos y políticas.
-3. Estimar efectos heterogéneos mediante meta-learners y causal forests, y evaluar si la heterogeneidad encontrada es real o producto del ruido, para responder qué funciona, para quién y bajo qué condiciones.
-4. Construir contrafactuales con métodos de control sintético y abordar problemas de datos incompletos mediante imputación y análisis de sensibilidad.
-5. Traducir los resultados en recomendaciones de focalización y asignación de recursos, y comunicarlos en una nota de política dirigida a tomadores de decisiones.
+Empieza por el [prefacio](prefacio.qmd), que explica qué vas a aprender y a quién está dirigido, o conoce a los [autores](autores.qmd).
 
 ## Módulos {.unnumbered}
 
@@ -102,16 +88,6 @@ Heterogeneidad y focalización · AIPW y Policy Learning · Policy Trees · Asig
 :::
 
 :::
-
-## A quién está dirigido {.unnumbered}
-
-A profesionales que trabajan en el diseño, implementación o evaluación de programas, proyectos y políticas, así como en investigación, analítica de datos, consultoría y generación de evidencia en organizaciones públicas y privadas.
-
-Será de especial interés para economistas, estadísticos, científicos de datos, consultores, investigadores y profesionales de monitoreo y evaluación (M&E) que buscan integrar herramientas de Machine Learning en procesos de evaluación de impacto.
-
-## Conocimientos recomendados {.unnumbered}
-
-Se recomienda contar con conocimientos de estadística y regresión lineal, y manejo práctico de R o Python. **No se requiere experiencia previa en Machine Learning.** El primer módulo repasa los conceptos fundamentales de econometría y Machine Learning, para que todos los participantes partan de una base común.
 
 ## Cómo citar {.unnumbered}
 

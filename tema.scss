@@ -32,7 +32,7 @@ h2 { border-bottom: 0; margin-top: 2.4rem; }
 .modulo h3 a { color: inherit; text-decoration: none; }
 .modulo h3 a:hover { text-decoration: underline; }
 .modulo p { margin-bottom: .4rem; }
-.modulo .quien { color: #48605f; font-size: .92rem; font-weight: 500; }
+.quien { color: #48605f; font-size: .92rem; font-weight: 500; }
 
 pre.salida { background: #f4f7f6; border-left: 3px solid #9db8b5; font-size: .82em; margin-top: -.4rem; }
 pre.salida code { color: #2b4445; }
@@ -49,6 +49,6 @@ span.math.display, .quarto-math-with-attribute, mjx-container[display="true"] { 
 #quarto-sidebar ul.sidebar-section .sidebar-item { margin-top: .4rem; }
 #quarto-sidebar ul.sidebar-section .menu-text { font-weight: 400; }
 #quarto-sidebar .sidebar-link.active .menu-text { color: #0f6b66; text-decoration: underline; text-underline-offset: 3px; }
-/* El panel muestra solo módulos y secciones (oculta portada, Referencias y Apéndices) */
-#quarto-sidebar .sidebar-menu-container > ul > li:not(.sidebar-item-section),
+/* El panel muestra prefacio, autores, módulos y secciones (oculta portada, Referencias y Apéndices) */
+#quarto-sidebar .sidebar-menu-container > ul > li:not(.sidebar-item-section):not(:has(a[href$="prefacio.html"], a[href$="autores.html"])),
 #quarto-sidebar .sidebar-menu-container > ul > li.sidebar-item-section:last-child { display: none; }
