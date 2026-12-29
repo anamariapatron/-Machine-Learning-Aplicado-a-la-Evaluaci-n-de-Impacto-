@@ -3,51 +3,554 @@ title: "5.2 AIPW y Policy Learning"
 ---
 
 ::: {.objetivo}
-**Al final de este tema podrás:** por escribir.
+**Al final de este tema podrás:**
+
+- estimar cuánto se ganaría con una política que nunca se aplicó, con su error estándar;
+- comparar dos políticas y saber si la diferencia es real;
+- aprender una política con datos, y evaluarla sin engañarte.
 :::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 55 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| Valor de una política y AIPW | 20 |
+| Comparar políticas | 10 |
+| Aprender una política | 15 |
+| Optimismo y ejercicio | 10 |
+:::
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/5-2.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/5-2.py)
 
 ## Motivación
 
-::: {.pendiente}
-Por escribir.
+En 5.1 había reglas y un número al lado de cada una: su ganancia. ¿De dónde sale ese número, si nadie aplicó esas reglas? En Job Corps la oferta se dio **por sorteo**, no a los mayores de 20 ni a los de mayor CATE.
+
+Este tema responde dos preguntas, en orden:
+
+1. **Evaluar**: me dan una regla. ¿Cuánto ganaría con ella?
+2. **Aprender**: no tengo regla. ¿Cuál es la mejor?
+
+La herramienta de ambas ya la conoces: el **puntaje AIPW** de 2.2.
+
+![El mismo puntaje sirve para evaluar una regla y para aprenderla.](../imagenes/puntaje-decision.png){#fig-puntaje}
+
+## Evaluar una política
+
+El **valor** de $\pi$ es lo que se gana al aplicarla, comparado con no tratar a nadie:
+
+$$
+V(\pi)=\mathbb{E}\big[\pi(X)\,\{Y(1)-Y(0)-c\}\big].
+$$ {#eq-valor}
+
+Es un promedio de efectos, con $\pi(X)$ como filtro. Con $\pi=1$ para todos es el ATE menos el costo. Se identifica con los supuestos de siempre: **no confusión** y **traslape**.
+
+### El intento ingenuo
+
+Tomar a los que la regla elige y comparar a tratados con no tratados. En un experimento sirve. Con datos observacionales repite el sesgo de selección dentro del grupo elegido.
+
+### IPW
+
+Repesar por la propensión, como en 2.2:
+
+$$
+\hat V_{\text{IPW}}(\pi)=\frac1n\sum_i \pi(X_i)\left[\frac{D_iY_i}{\hat e(X_i)}-\frac{(1-D_i)Y_i}{1-\hat e(X_i)}-c\right].
+$$ {#eq-valor-ipw}
+
+Es correcto si $\hat e$ lo es, pero ruidoso, y hereda **todo** el error de $\hat e$.
+
+### AIPW
+
+Usar el puntaje doblemente robusto, que combina las dos predicciones:
+
+$$
+\hat\Gamma_i=\hat\mu_1(X_i)-\hat\mu_0(X_i)+\frac{D_i\,(Y_i-\hat\mu_1(X_i))}{\hat e(X_i)}-\frac{(1-D_i)(Y_i-\hat\mu_0(X_i))}{1-\hat e(X_i)} .
+$$ {#eq-gamma-52}
+
+$$
+\hat V(\pi)=\frac1n\sum_i \pi(X_i)\,G_i,\qquad G_i=\hat\Gamma_i-c,
+\qquad
+\widehat{\text{ee}}=\frac{\operatorname{desv}\big(\pi(X_i)G_i\big)}{\sqrt n}.
+$$ {#eq-valor-aipw}
+
+**¿Por qué funciona?** Porque $\mathbb{E}[\Gamma_i\mid X_i]=\tau(X_i)$: cada puntaje es una medida ruidosa, pero sin sesgo, del efecto de esa persona. Como $\pi(X_i)$ depende solo de $X_i$, sale del promedio condicional:
+
+$$
+\mathbb{E}[\pi(X)\,\Gamma]=\mathbb{E}\big[\pi(X)\,\mathbb{E}[\Gamma\mid X]\big]=\mathbb{E}[\pi(X)\,\tau(X)] .
+$$
+
+Hereda además lo bueno de 2.2 y 2.3: basta con que acierte $\hat\mu$ **o** $\hat e$ (ejercicio 1), y con cross-fitting los errores de los dos modelos solo entran multiplicados entre sí.
+
+::: {.callout-important title="La regla no puede mirar el resultado"}
+La cuenta anterior exige que $\pi$ dependa solo de $X$ y esté **fija antes** de ver los $\hat\Gamma_i$ con que se evalúa. Si la regla se construyó con los mismos puntajes, el promedio queda inflado. Volvemos a esto más abajo.
 :::
 
-## Augmented Inverse Probability Weighting (AIPW)
+### ¿Cuál es mejor? Una carrera
 
-::: {.pendiente}
-Por escribir.
-:::
-
-## Policy Learning
-
-::: {.pendiente}
-Por escribir.
-:::
-
-## Ejemplo en código
+Datos observacionales simulados con mil personas. La política trata si $X_2>0$ y su ganancia verdadera es 0.399:
 
 ::: {.panel-tabset group="lenguaje"}
 ## R
 
 ```r
-# Código en R
+library(grf); library(parallel)
+una <- function(i, n = 1000) {
+  set.seed(i); X <- matrix(rnorm(n * 4), n); e <- plogis(X[, 1]); D <- rbinom(n, 1, e)
+  Y <- 2 * X[, 1] + X[, 3]^2 + D * X[, 2] + rnorm(n)      # el efecto es X2
+  p <- as.numeric(X[, 2] > 0)                              # política a evaluar; ganancia verdadera = 0.399
+  cf <- causal_forest(X, Y, D, num.trees = 500, num.threads = 1); g <- get_scores(cf); eh <- cf$W.hat
+  ipw <- p * (D * Y / eh - (1 - D) * Y / (1 - eh)); aipw <- p * g
+  s <- function(v) sd(v) / sqrt(n); v <- dnorm(0)
+  c(ingenuo = mean(p) * (mean(Y[D == 1 & p == 1]) - mean(Y[D == 0 & p == 1])), IPW = mean(ipw), AIPW = mean(aipw),
+    NA, abs(mean(ipw) - v) < 1.96 * s(ipw), abs(mean(aipw) - v) < 1.96 * s(aipw))
+}
+r <- simplify2array(mclapply(1:300, una, mc.cores = detectCores()))
+print(round(data.frame(media = rowMeans(r)[1:3], sesgo = rowMeans(r)[1:3] - dnorm(0), desv_est = apply(r[1:3, ], 1, sd), cobertura = rowMeans(r)[4:6]), 3))
+```
+
+```{.default .salida}
+        media sesgo desv_est cobertura
+ingenuo 1.229 0.830    0.113        NA
+IPW     0.514 0.115    0.104     0.937
+AIPW    0.416 0.017    0.065     0.967
 ```
 
 ## Python
 
 ```python
-# Código en Python
+import numpy as np, pandas as pd
+from joblib import Parallel, delayed
+from scipy.special import expit
+from scipy.stats import norm
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold
+
+def una(i, n=1000):
+    rng = np.random.default_rng(i); X = rng.normal(size=(n, 4)); D = rng.binomial(1, expit(X[:, 0]))
+    Y = 2 * X[:, 0] + X[:, 2]**2 + D * X[:, 1] + rng.normal(size=n)      # el efecto es X2
+    p = (X[:, 1] > 0).astype(float)                       # política a evaluar; ganancia verdadera = 0.399
+    rf = lambda: RandomForestRegressor(100, min_samples_leaf=5, max_features=0.75, random_state=1); m1, m0, e = np.zeros((3, n))
+    for tr, te in KFold(5, shuffle=True, random_state=i).split(X):
+        t1, t0 = tr[D[tr] == 1], tr[D[tr] == 0]
+        m1[te], m0[te], e[te] = rf().fit(X[t1], Y[t1]).predict(X[te]), rf().fit(X[t0], Y[t0]).predict(X[te]), rf().set_params(min_samples_leaf=30).fit(X[tr], D[tr]).predict(X[te])
+    e = np.clip(e, 0.02, 0.98); ipw = p * (D * Y / e - (1 - D) * Y / (1 - e))
+    aipw = p * (m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e))
+    cubre = lambda v: abs(v.mean() - norm.pdf(0)) < 1.96 * v.std() / np.sqrt(n)
+    return p.mean() * (Y[(D == 1) & (p == 1)].mean() - Y[(D == 0) & (p == 1)].mean()), ipw.mean(), aipw.mean(), np.nan, cubre(ipw), cubre(aipw)
+
+r = np.array(Parallel(n_jobs=-1)(delayed(una)(i) for i in range(200)), float)
+print(pd.DataFrame(dict(media=r[:, :3].mean(0), sesgo=r[:, :3].mean(0) - norm.pdf(0), desv_est=r[:, :3].std(0), cobertura=r[:, 3:].mean(0)),
+                   index=["ingenuo", "IPW", "AIPW"]).round(3))
 ```
+
+```{.default .salida}
+         media  sesgo  desv_est  cobertura
+ingenuo  1.233  0.834     0.108        NaN
+IPW      0.436  0.037     0.109      0.995
+AIPW     0.424  0.025     0.075      0.940
+```
+:::
+
+- El **ingenuo** triplica la ganancia real.
+- **IPW** corrige casi todo, pero su dispersión es alrededor de una vez y media la de AIPW. Además su sesgo depende de qué tan bien salga la propensión: en R es notorio. Sus intervalos cubren porque son muy anchos, no porque acierte.
+- **AIPW** es el más preciso y casi no tiene sesgo, y su cobertura está cerca del 95%.
+
+## Comparar dos políticas
+
+La pregunta útil casi nunca es "¿la regla gana algo?", sino "¿gana **más** que lo que haríamos sin ella?". La diferencia entre dos políticas es
+
+$$
+\hat V(\pi_1)-\hat V(\pi_2)=\frac1n\sum_i\big(\pi_1(X_i)-\pi_2(X_i)\big)\,G_i .
+$$ {#eq-diferencia}
+
+Donde las dos coinciden, el término es cero. **Solo cuentan las personas en que las reglas no están de acuerdo.** El error estándar se calcula sobre esa resta, persona por persona. No se comparan dos intervalos de confianza por separado: comparten datos, y mirar si se traslapan da la respuesta equivocada.
+
+En Job Corps, con el costo supuesto de 15 dólares por semana:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+j <- read.csv(paste0(url, "job_corps.csv"))
+Y <- j$earny4; D <- j$assignment; X <- j[, 8:ncol(j)]; n <- nrow(j); e <- ave(D, X$female)
+set.seed(95); f <- sample(rep(1:5, length.out = n))
+cf <- causal_forest(X, Y, D, W.hat = e, clusters = f, num.trees = 2000, seed = 95)
+S <- predict(cf)$predictions
+G <- get_scores(cf) - 15                                   # beneficio NETO de ofrecer el programa, con costo de 15
+```
+
+## Python
+
+```python
+from econml.grf import CausalForest
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+j = pd.read_csv(url + "job_corps.csv")
+Y, D, Xd, n = j.earny4.to_numpy(float), j.assignment.to_numpy(float), j.iloc[:, 7:], len(j); X = Xd.to_numpy(float)
+e = j.groupby("female").assignment.transform("mean").to_numpy()
+rf = lambda: RandomForestRegressor(300, min_samples_leaf=20, max_features=1/3, n_jobs=-1, random_state=1, oob_score=True)
+S, m1, m0 = np.zeros((3, n)); f = np.zeros(n, int)
+for q, (tr, te) in enumerate(KFold(5, shuffle=True, random_state=95).split(X)):
+    f[te] = q; t1, t0 = tr[D[tr] == 1], tr[D[tr] == 0]; fl = rf().fit(X[tr], Y[tr])
+    S[te] = CausalForest(1000, min_samples_leaf=10, n_jobs=-1, random_state=1).fit(X[tr], D[tr] - e[tr], Y[tr] - fl.oob_prediction_).predict(X[te])[:, 0]
+    m1[te], m0[te] = rf().fit(X[t1], Y[t1]).predict(X[te]), rf().fit(X[t0], Y[t0]).predict(X[te])
+G = m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e) - 15      # beneficio NETO de ofrecer el programa, con costo de 15
+```
+:::
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+valor <- function(p) { d <- p * G - G; c(pct_tratado = 100 * mean(p), ganancia = mean(p * G), se = sd(p * G) / sqrt(n),
+                                         vs_todos = mean(d), se_dif = sd(d) / sqrt(n)) }
+politicas <- list(nadie = rep(0, n), todos = rep(1, n), `20 años o más` = X$age >= 20, `CATE > costo` = S > 15)
+print(round(t(sapply(politicas, valor)), 2))
+```
+
+```{.default .salida}
+              pct_tratado ganancia   se vs_todos se_dif
+nadie                0.00     0.00 0.00    -5.05   3.93
+todos              100.00     5.05 3.93     0.00   0.00
+20 años o más       27.65     6.50 2.12     1.45   3.31
+CATE > costo        55.98     3.69 3.08    -1.36   2.44
+```
+
+## Python
+
+```python
+def valor(p):
+    p = np.asarray(p, float); d = p * G - G; se = lambda v: v.std(ddof=1) / np.sqrt(n)
+    return dict(pct_tratado=100 * p.mean(), ganancia=(p * G).mean(), se=se(p * G), vs_todos=d.mean(), se_dif=se(d))
+politicas = {"nadie": np.zeros(n), "todos": np.ones(n), "20 años o más": j.age >= 20, "CATE > costo": S > 15}
+print(pd.DataFrame({k: valor(p) for k, p in politicas.items()}).T.round(2).to_string())
+```
+
+```{.default .salida}
+               pct_tratado  ganancia    se  vs_todos  se_dif
+nadie                 0.00      0.00  0.00     -5.31    3.90
+todos               100.00      5.31  3.90      0.00    0.00
+20 años o más        27.65      6.78  2.10      1.47    3.28
+CATE > costo         60.31      9.63  3.16      4.32    2.28
+```
+:::
+
+Lee las dos últimas columnas:
+
+- **Nadie contra todos**: unos 5 dólares por joven, con error de 3.9. Con ese costo, ni siquiera es seguro que convenga ofrecerlo a todos.
+- **20 años o más**: gana 6.5 dólares tratando solo al 28%, y eso sí se distingue de cero. Frente a tratar a todos la ventaja es de 1.5 y no se distingue de nada.
+- **CATE > costo**: con R **pierde** 1.4 contra tratar a todos y con Python **gana** 4.3. Los mismos datos y el mismo método, con otro bosque y otra partición.
+
+::: {.callout-warning title="Qué aprender de que R y Python no coincidan"}
+No es un error de programación. El error estándar de esa diferencia es de 2.3 a 2.4 dólares, así que los dos resultados son compatibles con un efecto pequeño. Una política cuya ganancia **depende de la semilla** no está lista para recomendarse. Reporta varias particiones, no la que mejor salió.
+:::
+
+::: {.callout-note title="Un detalle honesto"}
+Escogimos "20 años o más" porque en 3.5 vimos, *en estos mismos datos*, que ese grupo ganaba más. Su evaluación es entonces algo optimista. Lo limpio sería probarla en otra cohorte.
+:::
+
+## Aprender una política
+
+Si cualquier regla se puede evaluar, se puede buscar la mejor. Hay dos caminos:
+
+| | **Estimar y cortar** | **Aprender la regla directamente** |
+|:--|:--|:--|
+| Paso 1 | Estimar $\hat\tau(x)$ | Escoger una familia $\Pi$ de reglas aceptables |
+| Paso 2 | Tratar si $\hat\tau(x)>c$ | Buscar en $\Pi$ la de mayor $\hat V(\pi)$ |
+| Forma de la regla | La que salga, difícil de explicar | La que tú escojas: un puntaje, un árbol |
+| Se concentra en | Acertar el efecto en todas partes | Acertar el **lado del costo** |
+
+El segundo es ***policy learning***:
+
+$$
+\hat\pi=\arg\max_{\pi\in\Pi}\;\frac1n\sum_i \pi(X_i)\,G_i .
+$$ {#eq-policy-learning}
+
+La familia $\Pi$ es donde entran las restricciones reales: que la regla use solo variables verificables, que quepa en una hoja, que no use etnia, que no trate a más del 30%.
+
+### Es un problema de clasificación
+
+Separa cada $G_i$ en su signo y su tamaño. Tratar cuando $G_i>0$ es acertar, y equivocarse cuesta $|G_i|$:
+
+$$
+\sum_i \pi(X_i)\,G_i=\underbrace{\sum_i \max(G_i,0)}_{\text{no depende de }\pi}-\sum_i |G_i|\;\mathbf 1\big\{\pi(X_i)\ne \mathbf 1\{G_i>0\}\big\} .
+$$ {#eq-clasificacion}
+
+*Comprobación:* si $G_i>0$ y se trata, los dos lados dan $G_i$; si no se trata, $G_i-|G_i|=0$. Si $G_i<0$ y se trata, $0-|G_i|=G_i$; si no, cero.
+
+**Maximizar la ganancia equivale a clasificar con pesos**: la etiqueta es el signo de $G_i$ y el peso, su tamaño. Cualquier clasificador que acepte pesos sirve.
+
+![Policy learning como clasificación. La frontera sacrifica puntos pequeños para acertar los grandes.](../imagenes/clasificacion-ponderada.png){#fig-clasificacion width=70%}
+
+Una regla lineal, un puntaje que suma puntos por característica, con una regresión logística ponderada. Cada joven se decide con una regla aprendida **sin su grupo**:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+lineal <- numeric(n); Xs <- as.data.frame(scale(X))
+datos <- data.frame(Xs, etiqueta = as.numeric(G > 0)); peso <- abs(G) / mean(abs(G))
+for (k in 1:5) { tr <- f != k                              # aprende en 4 pliegues y decide en el quinto
+  m <- glm(etiqueta ~ ., quasibinomial, datos[tr, ], weights = peso[tr])
+  lineal[!tr] <- predict(m, Xs[!tr, ]) > 0 }
+print(round(rbind(regla_lineal = valor(lineal)), 2))
+co <- sort(coef(m)[-1]); print(round(co[order(-abs(co))][1:5], 2))
+```
+
+```{.default .salida}
+             pct_tratado ganancia   se vs_todos se_dif
+regla_lineal       60.93     4.59 3.16    -0.46   2.34
+    health        age   haschild      white educmummis
+     -0.07       0.07       0.06       0.06      -0.06
+```
+
+## Python
+
+```python
+from sklearn.linear_model import LogisticRegression
+lineal = np.zeros(n); Xs = (X - X.mean(0)) / X.std(0)
+for k in range(5):                                        # aprende en 4 pliegues y decide en el quinto
+    tr = f != k; m = LogisticRegression(C=1e6, max_iter=2000).fit(Xs[tr], G[tr] > 0, sample_weight=np.abs(G[tr]) / np.abs(G).mean())
+    lineal[~tr] = m.predict(Xs[~tr])
+print(pd.DataFrame({"regla_lineal": valor(lineal)}).T.round(2).to_string())
+print(pd.Series(m.coef_[0], Xd.columns).sort_values(key=abs, ascending=False).head(5).round(2).to_string())
+```
+
+```{.default .salida}
+              pct_tratado  ganancia    se  vs_todos  se_dif
+regla_lineal        60.16      6.85  3.14      1.54    2.31
+age           0.09
+educmum      -0.08
+educmummis   -0.08
+white         0.08
+health       -0.06
+```
+:::
+
+La regla lineal tampoco supera con claridad a "todos". La edad aparece entre los coeficientes de mayor peso en ambos lenguajes, como en 3.5; el resto de la lista cambia de uno a otro.
+
+::: {.callout-note title="Un atajo que conviene conocer"}
+La logística minimiza una versión suave de la @eq-clasificacion, porque el conteo exacto de errores es muy difícil de optimizar. Si la frontera ideal no es lineal, puede no encontrar la mejor regla lineal. En 5.3, con árboles pequeños, sí se puede buscar el óptimo **exacto**.
+:::
+
+## ¿Qué tan buena es la regla aprendida?
+
+La medida es el **arrepentimiento** (*regret*): lo que se deja de ganar por usar $\hat\pi$ y no la mejor de la familia, $\pi^*_\Pi$:
+
+$$
+R(\hat\pi)=V(\pi^*_\Pi)-V(\hat\pi)\;\le\;2\,\sup_{\pi\in\Pi}\big|\hat V(\pi)-V(\pi)\big| .
+$$ {#eq-regret}
+
+*¿De dónde sale el 2?* Suma y resta los valores estimados:
+
+$$
+R(\hat\pi)=\underbrace{V(\pi^*_\Pi)-\hat V(\pi^*_\Pi)}_{\le\ \sup}+\underbrace{\hat V(\pi^*_\Pi)-\hat V(\hat\pi)}_{\le\,0:\ \hat\pi \text{ maximiza } \hat V}+\underbrace{\hat V(\hat\pi)-V(\hat\pi)}_{\le\ \sup} .
+$$
+
+El arrepentimiento es pequeño si **todas** las reglas de la familia se evalúan bien a la vez. Cuantas más reglas haya, más fácil es que alguna salga bien por suerte. @atheywager2021 muestran que, con puntajes AIPW y cross-fitting,
+
+$$
+R(\hat\pi)=O_P\!\left(\sqrt{\frac{S^*\cdot \mathrm{VC}(\Pi)}{n}}\right),
+$$ {#eq-cota}
+
+donde $S^*$ mide la variabilidad de los puntajes y $\mathrm{VC}(\Pi)$ la complejidad de la familia. Es la razón teórica para preferir **reglas simples**: además de explicarse mejor, se aprenden con menos datos. Llega a esa velocidad incluso con datos observacionales, porque AIPW tolera que $\hat\mu$ y $\hat e$ converjan despacio.
+
+### La maldición del ganador
+
+Buscamos la mejor regla de la forma "$X_j$ mayor (o menor) que $t$" entre diez variables. La óptima gana 0.15:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+aprende <- function(X, g) {                                # mejor regla de la forma "X_j > t" o "X_j <= t"
+  mejor <- c(-Inf, 1, 0, 1)
+  for (v in 1:ncol(X)) for (t in quantile(X[, v], 1:9 / 10)) for (s in c(1, -1)) {
+    val <- mean((s * X[, v] > s * t) * g); if (val > mejor[1]) mejor <- c(val, v, t, s) }
+  list(valor = mejor[1], regla = function(Z) mejor[4] * Z[, mejor[2]] > mejor[4] * mejor[3])
+}
+una <- function(n, p = 10) {
+  X <- matrix(rnorm(n * p), n); D <- rbinom(n, 1, 0.5); tau <- ifelse(X[, 1] > 0, 0.3, -0.3)
+  Y <- tau * D + rnorm(n); a <- aprende(X, 2 * (2 * D - 1) * Y)      # puntaje válido con propensión 1/2
+  Z <- matrix(rnorm(20000 * p), 20000); c(a$valor, mean(a$regla(Z) * ifelse(Z[, 1] > 0, 0.3, -0.3)))
+}
+set.seed(94); ns <- c(100, 300, 1000, 3000)
+r <- t(sapply(ns, function(n) rowMeans(replicate(100, una(n)))))
+print(round(data.frame(n = ns, valor_aparente = r[, 1], valor_real = r[, 2], optimo = 0.15, arrepentimiento = 0.15 - r[, 2]), 3), row.names = FALSE)
+```
+
+```{.default .salida}
+    n valor_aparente valor_real optimo arrepentimiento
+  100          0.252      0.044   0.15           0.106
+  300          0.173      0.080   0.15           0.070
+ 1000          0.141      0.133   0.15           0.017
+ 3000          0.151      0.148   0.15           0.002
+```
+
+## Python
+
+```python
+def aprende(X, g):                                        # mejor regla de la forma "X_j > t" o "X_j <= t"
+    val, v, t, s = max((np.mean((s * X[:, v] > s * t) * g), v, t, s) for v in range(X.shape[1])
+                       for t in np.quantile(X[:, v], np.arange(1, 10) / 10) for s in (1, -1))
+    return val, lambda Z: s * Z[:, v] > s * t
+
+def una2(n, rng, p=10):
+    X, D = rng.normal(size=(n, p)), rng.binomial(1, 0.5, n); tau = lambda X: np.where(X[:, 0] > 0, 0.3, -0.3)
+    Y = tau(X) * D + rng.normal(size=n); val, regla = aprende(X, 2 * (2 * D - 1) * Y)    # puntaje válido con propensión 1/2
+    Z = rng.normal(size=(20000, p)); return val, np.mean(regla(Z) * tau(Z))
+
+rng = np.random.default_rng(94)
+filas = [(n, *np.mean([una2(n, rng) for _ in range(100)], axis=0)) for n in (100, 300, 1000, 3000)]
+t = pd.DataFrame(filas, columns=["n", "valor_aparente", "valor_real"]); t["optimo"] = 0.15; t["arrepentimiento"] = 0.15 - t.valor_real
+print(t.round(3).to_string(index=False))
+```
+
+```{.default .salida}
+   n  valor_aparente  valor_real  optimo  arrepentimiento
+ 100           0.266       0.030    0.15            0.120
+ 300           0.168       0.070    0.15            0.080
+1000           0.160       0.138    0.15            0.012
+3000           0.149       0.147    0.15            0.003
+```
+:::
+
+Con 100 personas, la regla **parece** ganar 0.25, más que la mejor regla posible, y en realidad gana menos de 0.05. Al crecer la muestra las dos cifras se encuentran en 0.15.
+
+Es la misma historia del sobreajuste de 2.1, ahora en decisiones: el máximo de muchas estimaciones ruidosas está inflado por construcción. Tres defensas:
+
+1. **Cross-fitting de la política.** Aprende $\hat\pi$ en cuatro grupos, aplícala en el quinto, rota y promedia. Es lo que hicimos con la regla lineal.
+2. **Muestra de prueba.** Mejor si es otra cohorte u otra región.
+3. **Inferencia para ganadores.** @andrews2024 corrigen el intervalo de confianza de la política que salió mejor.
+
+::: {.callout-important title="Receta para tu trabajo"}
+1. Fija el resultado, el costo y la familia de reglas **antes** de mirar.
+2. Estima $\hat\mu_0,\hat\mu_1,\hat e$ con cross-fitting y calcula $G_i$. Si es un experimento, usa la propensión conocida.
+3. Aprende $\hat\pi$ en unos grupos y evalúala en los demás.
+4. Repórtala contra **todos**, contra **nadie** y contra una **regla simple**, con el error de la diferencia.
+5. Repite con otras semillas y otros costos.
 :::
 
 ## Ejercicios
 
-::: {.pendiente}
-Por escribir.
+**1. Doble robustez del valor (computacional).** Simula un millón de datos con $\tau(x)=x$ y propensión que depende de $x$. Evalúa la política $x>0$ con los modelos correctos y con versiones a propósito malas de $\mu$ y de $e$.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(122); n <- 1e6; x <- rnorm(n); e <- plogis(x); D <- rbinom(n, 1, e); tau <- x; Y <- 1 + 2 * x + D * tau + rnorm(n)
+p <- x > 0                                                  # ganancia verdadera: 0.399
+v <- function(m1, m0, e) mean(p * (m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)))
+m0 <- 1 + 2 * x; m1 <- m0 + tau; cero <- rep(0, n); medio <- rep(0.5, n)
+print(round(c(ambas_bien = v(m1, m0, e), solo_mu_bien = v(m1, m0, medio), solo_e_bien = v(cero, cero, e), ambas_mal = v(cero, cero, medio)), 3))
+```
+
+```{.default .salida}
+  ambas_bien solo_mu_bien  solo_e_bien    ambas_mal
+       0.400        0.401        0.404        1.785
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd
+from scipy.special import expit
+rng = np.random.default_rng(122); n = 1_000_000; x = rng.normal(size=n); e = expit(x); D = rng.binomial(1, e); tau = x
+Y = 1 + 2 * x + D * tau + rng.normal(size=n); p = x > 0       # ganancia verdadera: 0.399
+v = lambda m1, m0, e: np.mean(p * (m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)))
+m0 = 1 + 2 * x; m1 = m0 + tau
+print(pd.Series(dict(ambas_bien=v(m1, m0, e), solo_mu_bien=v(m1, m0, 0.5), solo_e_bien=v(0, 0, e), ambas_mal=v(0, 0, 0.5))).round(3).to_string())
+```
+
+```{.default .salida}
+ambas_bien      0.398
+solo_mu_bien    0.397
+solo_e_bien     0.400
+ambas_mal       1.785
+```
+:::
+
+El valor real es 0.399. Con uno de los dos modelos bien, el resultado sobrevive. Con los dos mal, la política parece valer más de cuatro veces lo que vale.
+:::
+
+**2. El valor de la regla óptima (a mano).** Sea $\tau(X)\sim N(m,s^2)$ y costo $c$. Demuestra que $V(\pi^*)=(m-c)\,\Phi(z)+s\,\phi(z)$, con $z=(m-c)/s$. ¿Cuánto vale cuando $c=m$?
+
+::: {.callout-tip collapse="true" title="Solución"}
+Escribe $\tau-c=(m-c)+sZ$ con $Z\sim N(0,1)$. Se trata si $Z>-z$. Entonces
+
+$$
+V(\pi^*)=\int_{-z}^{\infty}\big((m-c)+s\,u\big)\phi(u)\,du=(m-c)\,\Phi(z)+s\,\phi(z),
+$$
+
+porque $\int_{-z}^\infty u\,\phi(u)\,du=\phi(z)$. Con $c=m$ queda $s\,\phi(0)\approx 0.4\,s$: ni "todos" ni "nadie" ganan nada, y focalizar gana el 40% de la desviación estándar de los efectos. Es la curva verde de la figura de 5.1.
+:::
+
+**3. Probar muchas políticas (computacional).** Un programa que **no sirve**: cada $G_i$ tiene media cero. Prueba $K$ políticas al azar, quédate con la mejor y calcula su $t$. ¿Con qué frecuencia parece significativa?
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(123); n <- 1000
+una <- function(K) { g <- rnorm(n, 0, 2); g2 <- rnorm(n, 0, 2)                # el programa no sirve: ganancia 0 para todos
+  P <- matrix(rbinom(n * K, 1, 0.5), n); v <- colMeans(P * g); m <- which.max(v)
+  c(aparente = v[m], muestra_nueva = mean(P[, m] * g2), t = v[m] / (sd(P[, m] * g) / sqrt(n))) }
+Ks <- c(1, 5, 20, 100, 500); r <- t(sapply(Ks, function(K) { z <- replicate(300, una(K)); c(rowMeans(z), significativa_pct = 100 * mean(z[3, ] > 1.96)) }))
+print(round(cbind(politicas_probadas = Ks, r), 3))
+```
+
+```{.default .salida}
+     politicas_probadas aparente muestra_nueva      t significativa_pct
+[1,]                  1   -0.003         0.003 -0.067             0.667
+[2,]                  5    0.036        -0.004  0.805             7.000
+[3,]                 20    0.062        -0.002  1.392            21.667
+[4,]                100    0.078        -0.001  1.747            40.000
+[5,]                500    0.097         0.003  2.172            62.667
+```
+
+## Python
+
+```python
+rng = np.random.default_rng(123); n = 1000
+def una(K):
+    g, g2 = rng.normal(0, 2, (2, n)); P = rng.binomial(1, 0.5, (n, K)); v = P.T @ g / n; m = v.argmax()   # el programa no sirve: ganancia 0 para todos
+    return v[m], np.mean(P[:, m] * g2), v[m] / ((P[:, m] * g).std() / np.sqrt(n))
+filas = []
+for K in (1, 5, 20, 100, 500):
+    z = np.array([una(K) for _ in range(300)]); filas.append((K, *z.mean(0), 100 * np.mean(z[:, 2] > 1.96)))
+print(pd.DataFrame(filas, columns=["politicas_probadas", "aparente", "muestra_nueva", "t", "significativa_pct"]).round(3).to_string(index=False))
+```
+
+```{.default .salida}
+ politicas_probadas  aparente  muestra_nueva     t  significativa_pct
+                  1     0.001         -0.001 0.013              3.000
+                  5     0.033          0.003 0.732              9.000
+                 20     0.058         -0.004 1.294             21.000
+                100     0.079          0.000 1.772             42.333
+                500     0.099          0.002 2.215             63.333
+```
+:::
+
+Con una sola política, cerca del 2.5%, lo esperado en una cola. Con 100, alrededor del 40%; con 500, más del 60%. En una muestra nueva todas ganan cero. Un árbol o un modelo prueba miles de reglas sin avisar: por eso el valor en la propia muestra no sirve como evidencia.
+:::
+
+**4. ¿Dónde discrepan? (conceptual).** La política A trata al 50% y la B al 52%, y coinciden en el 98% de las personas. Con $n=5\,000$, sus ganancias son 6.1 y 6.4, cada una con error estándar de 3. Alguien concluye que son indistinguibles porque los intervalos se traslapan. ¿Es correcto el argumento?
+
+::: {.callout-tip collapse="true" title="Solución"}
+No. El argumento está mal, sea cual sea la conclusión. La diferencia de 0.3 la produce solo el 2% que recibe un trato distinto, unas 100 personas. Su error estándar sale de la @eq-diferencia y es mucho menor que 3. Hay que calcularlo, y con 100 personas puede que tampoco alcance.
+:::
+
+**5. Tu política (proyecto).** Con `transferencias.csv` de 3.6, fija un costo, define una familia de reglas y sigue la receta. Compara tu regla con "puntaje de pobreza menor que 40".
+
+::: {.callout-tip collapse="true" title="Pista"}
+Reutiliza el código de esta página: cambia los datos, el resultado (`asistencia`) y el tratamiento (`inscrito`). No es un experimento, así que la propensión se estima, y conviene revisar el traslape antes de confiar en los puntajes.
 :::
 
 ## Para leer más
 
-::: {.pendiente}
-Por escribir.
-:::
+- @atheywager2021, el artículo central de este tema.
+- @zhou2023, la extensión a más de dos opciones.
+- @kitagawa2018, el mismo problema cuando la propensión es conocida.
+- @andrews2024, sobre inferencia después de escoger al ganador.

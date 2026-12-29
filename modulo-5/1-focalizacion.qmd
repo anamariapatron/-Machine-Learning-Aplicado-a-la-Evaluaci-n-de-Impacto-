@@ -3,51 +3,454 @@ title: "5.1 Heterogeneidad y focalización"
 ---
 
 ::: {.objetivo}
-**Al final de este tema podrás:** por escribir.
+**Al final de este tema podrás:**
+
+- convertir un efecto estimado en una decisión: a quién ofrecerle el programa y a quién no;
+- distinguir entre focalizar por *necesidad* y focalizar por *beneficio*, y calcular qué se sacrifica con cada una;
+- saber cuándo focalizar vale la pena y cuándo es mejor dar el programa a todos.
 :::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 55 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| Del efecto a la decisión | 15 |
+| Necesidad contra beneficio | 15 |
+| Costos y cuándo focalizar | 15 |
+| Equidad y ejercicio | 10 |
+:::
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/5-1.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/5-1.py)
 
 ## Motivación
 
-::: {.pendiente}
-Por escribir.
+El Módulo 3 terminó con una pregunta respondida: *¿para quién funciona el programa?* Quien toma la decisión tiene otra: ***¿a quién se lo doy?***
+
+Parecen la misma y no lo son. Para pasar de una a otra faltan tres cosas que no están en los datos:
+
+1. **Cuánto cuesta** el programa.
+2. **Qué restricción** hay: ¿un presupuesto?, ¿un número de cupos?, ¿ninguna?
+3. **A quién queremos favorecer.** Un peso más para un hogar pobre, ¿vale lo mismo que para uno rico?
+
+Usamos **Job Corps**, el experimento de 3.5. El resultado es el salario semanal en el cuarto año, y el tratamiento es la *oferta* de entrar, que es lo que un gobierno controla. Tomamos un costo de **15 dólares por semana**.
+
+::: {.callout-warning title="El costo es un supuesto"}
+Los 15 dólares son inventados, para que la decisión sea interesante: el efecto promedio es de unos 20. El ejercicio 1 muestra cómo convertir un costo real en dólares por semana.
 :::
 
-## Heterogeneidad
+## Del efecto a la decisión
 
-::: {.pendiente}
-Por escribir.
+Una **política** (o regla) es una función que mira las características $x$ de una persona y decide si se le ofrece el programa ($1$) o no ($0$):
+
+$$
+\pi(x)\in\{0,1\}.
+$$ {#eq-politica}
+
+Si cada tratado cuesta $c$, la ganancia de usar la política $\pi$, comparada con no hacer nada, es
+
+$$
+V(\pi)=\mathbb{E}\big[\pi(X)\,(\tau(X)-c)\big].
+$$ {#eq-valor-51}
+
+Dentro del promedio, cada persona aporta $\tau(x)-c$ si se la trata y cero si no. Entonces la mejor regla posible se decide persona por persona:
+
+$$
+\pi^*(x)=\mathbf{1}\{\tau(x)>c\}.
+$$ {#eq-regla-optima}
+
+**Se trata a quien gana más de lo que cuesta.** Tres casos frecuentes salen de aquí:
+
+| Restricción | Regla óptima |
+|:--|:--|
+| Ninguna | Tratar si $\tau(x) > c$ |
+| $K$ cupos, igual costo para todos | Ordenar por $\tau(x)$, tomar los $K$ primeros y parar antes si $\tau(x) \le c$ |
+| Presupuesto fijo, costo distinto $c(x)$ | Ordenar por $\tau(x)/c(x)$, no por $\tau(x)$ (ejercicio 2) |
+
+::: {.callout-important title="Lo que importa es de qué lado del costo estás"}
+Si el costo es 15, da igual que el CATE de alguien sea 40 o 90: se trata en ambos casos. Pero confundir 14 con 16 cambia la decisión. **Decidir bien no exige estimar bien el CATE en todas partes, solo cerca del umbral.** Esta idea es la base de 5.2.
 :::
 
-## Focalización
+## Necesidad contra beneficio
 
-::: {.pendiente}
-Por escribir.
+La mayoría de los programas sociales no focaliza por $\tau(x)$. Focaliza por **necesidad**: un puntaje de pobreza, el ingreso, el riesgo de deserción. En el lenguaje del curso:
+
+- **necesidad**: el resultado esperado *sin* el programa, $\mu_0(x)=\mathbb{E}[Y(0)\mid X=x]$. Es un problema de **predicción**;
+- **beneficio**: cuánto cambia ese resultado *con* el programa, $\tau(x)$. Es un problema **causal**.
+
+![Los mismos hogares bajo tres reglas con igual número de cupos. En verde, los elegidos.](../imagenes/necesidad-beneficio.png){#fig-necesidad}
+
+Las dos coinciden solo si quienes están peor son también quienes más ganan. A veces es así: un almuerzo escolar le sirve más al niño desnutrido. A veces es al revés: un crédito productivo rinde más donde ya hay un negocio. **Es una pregunta empírica**, y los datos de un experimento la responden.
+
+::: {.callout-note title="Evidencia"}
+@haushofer2025 estudian transferencias de dinero en Kenia y comparan las dos reglas. Encuentran que focalizar solo por carencia no es lo mejor con los criterios usuales de bienestar social, salvo que la preferencia por redistribuir sea extrema.
 :::
 
-## Ejemplo en código
+### En Job Corps
+
+Calculamos las dos medidas para cada joven, siempre con modelos que no lo vieron. Los puntajes AIPW $\hat\Gamma_i$ de 2.2 quedan aparte, para **evaluar**:
 
 ::: {.panel-tabset group="lenguaje"}
 ## R
 
 ```r
-# Código en R
+library(grf)
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+j <- read.csv(paste0(url, "job_corps.csv"))
+Y <- j$earny4; D <- j$assignment; X <- j[, 8:ncol(j)]; n <- nrow(j)
+e <- ave(D, X$female)                               # propensión del sorteo (distinta por sexo, ver 3.5)
+set.seed(92); f <- sample(rep(1:5, length.out = n))
+cf  <- causal_forest(X, Y, D, W.hat = e, clusters = f, num.trees = 2000, seed = 92)
+S   <- predict(cf)$predictions                      # beneficio: CATE, sin haber visto a la persona
+m0  <- cf$Y.hat - e * S                             # necesidad: salario predicho SIN el programa
+psi <- get_scores(cf)                               # puntajes AIPW, para evaluar
+cat("Salario semanal predicho sin programa, cuantiles 10, 50 y 90%:", round(quantile(m0, c(.1, .5, .9))), "\n")
+cat("Correlación entre necesidad (-salario) y beneficio (CATE):", round(cor(-m0, S), 2), "\n")
+```
+
+```{.default .salida}
+Salario semanal predicho sin programa, cuantiles 10, 50 y 90%: 121 187 277
+Correlación entre necesidad (-salario) y beneficio (CATE): 0.02
 ```
 
 ## Python
 
 ```python
-# Código en Python
+import numpy as np, pandas as pd
+from econml.grf import CausalForest
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+j = pd.read_csv(url + "job_corps.csv")
+Y, D, Xd, n = j.earny4.to_numpy(float), j.assignment.to_numpy(float), j.iloc[:, 7:], len(j); X = Xd.to_numpy(float)
+e = j.groupby("female").assignment.transform("mean").to_numpy()   # propensión del sorteo (distinta por sexo, ver 3.5)
+rf = lambda: RandomForestRegressor(300, min_samples_leaf=20, max_features=1/3, n_jobs=-1, random_state=1, oob_score=True)
+S, m1, m0 = np.zeros((3, n))
+for tr, te in KFold(5, shuffle=True, random_state=92).split(X):
+    t1, t0 = tr[D[tr] == 1], tr[D[tr] == 0]; fl = rf().fit(X[tr], Y[tr])
+    S[te] = CausalForest(1000, min_samples_leaf=10, n_jobs=-1, random_state=1).fit(   # beneficio: CATE, sin haber visto a la persona
+        X[tr], D[tr] - e[tr], Y[tr] - fl.oob_prediction_).predict(X[te])[:, 0]
+    m1[te], m0[te] = rf().fit(X[t1], Y[t1]).predict(X[te]), rf().fit(X[t0], Y[t0]).predict(X[te])   # m0: salario SIN el programa
+psi = m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)                      # puntajes AIPW, para evaluar
+print("Salario semanal predicho sin programa, cuantiles 10, 50 y 90%:", np.quantile(m0, [.1, .5, .9]).round())
+print("Correlación entre necesidad (-salario) y beneficio (CATE):", np.corrcoef(-m0, S)[0, 1].round(2))
+```
+
+```{.default .salida}
+Salario semanal predicho sin programa, cuantiles 10, 50 y 90%: [133. 189. 272.]
+Correlación entre necesidad (-salario) y beneficio (CATE): -0.04
 ```
 :::
 
+La correlación es prácticamente cero: saber quién ganará menos sin el programa **no dice nada** sobre quién lo aprovechará más. Con cupos para el 30% de los jóvenes, cuatro formas de repartirlos:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+top <- function(s, q = 0.3) rank(-s, ties.method = "first") <= q * n
+fila <- function(r) c(efecto = mean(psi[r]), se = sd(psi[r]) / sqrt(sum(r)), salario_sin_prog = mean(m0[r]),
+                      pct_mujer = 100 * mean(X$female[r]), pct_20_o_mas = 100 * mean(X$age[r] >= 20))
+set.seed(93)
+reglas <- list(mayor_necesidad = top(-m0), mayor_beneficio = top(S), promedio_de_rangos = top(rank(-m0) + rank(S)), azar = top(runif(n)))
+print(round(t(sapply(reglas, fila)), 1))
+```
+
+```{.default .salida}
+                   efecto  se salario_sin_prog pct_mujer pct_20_o_mas
+mayor_necesidad      19.1 5.9            127.9      73.2         14.6
+mayor_beneficio      32.4 7.5            197.0      39.9         42.9
+promedio_de_rangos   25.9 7.1            145.4      66.3         29.0
+azar                 19.4 7.2            194.6      43.6         27.2
+```
+
+## Python
+
+```python
+rango = lambda s: np.argsort(np.argsort(s, kind="stable"))
+top = lambda s, q=0.3: rango(-s) < int(q * n)
+def fila(r):
+    return dict(efecto=psi[r].mean(), se=psi[r].std(ddof=1) / np.sqrt(r.sum()), salario_sin_prog=m0[r].mean(),
+                pct_mujer=100 * j.female[r].mean(), pct_20_o_mas=100 * (j.age[r] >= 20).mean())
+reglas = dict(mayor_necesidad=top(-m0), mayor_beneficio=top(S), promedio_de_rangos=top(rango(-m0) + rango(S)),
+              azar=top(np.random.default_rng(93).uniform(size=n)))
+print(pd.DataFrame({k: fila(r) for k, r in reglas.items()}).T.round(1).to_string())
+```
+
+```{.default .salida}
+                    efecto   se  salario_sin_prog  pct_mujer  pct_20_o_mas
+mayor_necesidad       12.9  5.8             139.1       73.7          13.1
+mayor_beneficio       37.9  7.3             200.3       38.8          46.6
+promedio_de_rangos    25.1  6.4             155.9       66.7          32.8
+azar                  20.5  7.7             196.9       44.0          26.2
+```
+:::
+
+- Elegir a los **más necesitados** llega a jóvenes que sin el programa ganarían entre 128 y 139 dólares, contra unos 195 en promedio. Pero su efecto, 13 a 19 dólares, no supera al de un **sorteo**.
+- Elegir a los de **mayor beneficio** sube el efecto a 32 a 38 dólares, casi el doble. Llega a jóvenes de salario típico y a menos mujeres.
+- La **mezcla** conserva buena parte de las dos cosas.
+
+![Ganancia neta según cuántos jóvenes reciben la oferta y en qué orden, con costo de 15 dólares.](../imagenes/curva-necesidad.png){#fig-curva-necesidad width=80%}
+
+La curva verde sube mientras el siguiente joven gana más de 15 dólares y baja después: su punto más alto dice **a cuántos** tratar. La roja se queda en cero hasta tratar a dos tercios de la población. Las curvas saltan mucho porque cada punto es un promedio ruidoso: léelas por su forma, no por su máximo exacto.
+
+::: {.callout-warning title="El error más común al usar ML para focalizar"}
+Entrenar un modelo que predice *quién va a desertar* y darles el programa a los de mayor riesgo. Eso es focalizar por necesidad, aunque tenga ML. Puede ser lo correcto por razones de justicia, pero no maximiza el impacto. Los de mayor riesgo pueden ser justamente aquellos a quienes el programa no les alcanza.
+:::
+
+## ¿Vale la pena focalizar?
+
+Focalizar tiene competencia: **tratar a todos** y **no tratar a nadie**. Son más simples, más baratas de administrar y nadie las discute. La ganancia de focalizar es lo que se añade sobre la mejor de las dos:
+
+$$
+\text{valor de focalizar}=\mathbb{E}\big[\max\{\tau(X)-c,\,0\}\big]-\max\big\{\mathbb{E}[\tau(X)]-c,\;0\big\}\;\ge\;0 .
+$$ {#eq-valor-focalizar}
+
+![Valor de focalizar según el costo, con efectos de media 20 y desviación 10. La zona sombreada es lo que añade la regla.](../imagenes/valor-focalizar.png){#fig-valor-focalizar width=80%}
+
+De la figura salen tres lecciones:
+
+- Si el programa es **muy barato**, casi todos ganan más de lo que cuesta: dáselo a todos.
+- Si es **muy caro**, casi nadie lo justifica: no lo hagas.
+- Focalizar vale más **cuando el costo se parece al efecto promedio**. Ahí la respuesta "todos o nadie" es más dudosa. También vale más cuanto mayor sea la heterogeneidad.
+
+En Job Corps:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+tab <- t(sapply(c(0, 10, 20, 30, 40), function(k) {
+  g <- psi - k; r <- S > k                          # g: beneficio neto; r: tratar si el CATE supera el costo
+  d <- r * g - g                                    # regla menos "tratar a todos"
+  c(costo = k, pct_tratado = 100 * mean(r), todos = mean(g), regla = mean(r * g), diferencia = mean(d), se_dif = sd(d) / sqrt(n)) }))
+print(round(tab, 1))
+```
+
+```{.default .salida}
+     costo pct_tratado todos regla diferencia se_dif
+[1,]     0        82.0  21.1  20.5       -0.5    1.6
+[2,]    10        68.1  11.1  11.3        0.2    2.1
+[3,]    20        51.6   1.1   5.0        3.9    2.6
+[4,]    30        35.1  -8.9   0.5        9.4    3.1
+[5,]    40        21.4 -18.9  -2.5       16.5    3.4
+```
+
+## Python
+
+```python
+filas = []
+for k in (0, 10, 20, 30, 40):
+    g, r = psi - k, S > k                            # g: beneficio neto; r: tratar si el CATE supera el costo
+    d = r * g - g                                    # regla menos "tratar a todos"
+    filas.append(dict(costo=k, pct_tratado=100 * r.mean(), todos=g.mean(), regla=(r * g).mean(), diferencia=d.mean(), se_dif=d.std(ddof=1) / np.sqrt(n)))
+print(pd.DataFrame(filas).round(1).to_string(index=False))
+```
+
+```{.default .salida}
+ costo  pct_tratado  todos  regla  diferencia  se_dif
+     0         88.0   20.1   18.5        -1.6     1.2
+    10         70.8   10.1    9.7        -0.4     1.9
+    20         49.4    0.1    5.8         5.7     2.7
+    30         27.9   -9.9    2.0        11.9     3.3
+    40         13.7  -19.9   -0.4        19.4     3.6
+```
+:::
+
+Con costo de 0 o 10, la regla no le gana a tratar a todos. Con 20, que es más o menos el efecto promedio, "todos" deja casi cero y la regla gana entre 4 y 6 dólares más por joven. La diferencia tiene un error estándar de 2.6, así que tampoco es una certeza.
+
+Mira la última fila. Con costo de 40, la regla **pierde plata**: habría sido mejor no tratar a nadie. En teoría eso es imposible, porque solo se trata a quien gana más de 40. En la práctica, el CATE estimado exagera las diferencias, como mostró la calibración de 3.5, y muchos "mayores de 40" no lo son.
+
+::: {.callout-important title="La fórmula supone que conoces τ(x)"}
+La @eq-valor-focalizar nunca es negativa con el efecto *verdadero*. Con uno estimado sí puede serlo. Si el CATE es muy ruidoso, focalizar puede ser **peor** que tratar a todos (ejercicio 3). Por eso una regla se evalúa siempre, y con datos que no se usaron para construirla.
+:::
+
+Hay otros costos que no aparecen en la fórmula:
+
+- **Administrar**: recoger las variables, verificarlas y atender reclamos.
+- **Errores en campo**: excluir a quien debía entrar e incluir a quien no.
+- **Comportamiento**: si la regla se conoce, la gente cambia lo que reporta.
+- **Estigma**: algunos hogares no reclaman un programa "para pobres".
+
+## ¿A quién queremos favorecer?
+
+Hasta aquí un dólar valía lo mismo para todos. Si preferimos que llegue a quienes tienen menos, le damos a cada persona un **peso social** $\omega(x)$ que crece con la necesidad:
+
+$$
+\pi^*_\omega(x)=\mathbf 1\{\omega(x)\,\tau(x)>c\},
+\qquad
+\omega(x)=\left(\frac{\bar\mu_0}{\mu_0(x)}\right)^{\eta}.
+$$ {#eq-pesos-sociales}
+
+El parámetro $\eta$ mide la aversión a la desigualdad. Con $\eta=0$ solo importa el beneficio; al crecer, la regla se acerca a la de necesidad. Con $\eta = 1$, un dólar para alguien que gana la mitad del promedio cuenta el doble. Con los mismos cupos para el 30%:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+fila2 <- function(eta) { w <- (mean(m0) / m0)^eta; r <- top(w * S)       # peso social de un dólar
+  c(eta = eta, peso_p10 = quantile(w, .9, names = FALSE), peso_p90 = quantile(w, .1, names = FALSE), fila(r)[c(1:4)]) }
+print(round(t(sapply(c(0, 1, 2, 4), fila2)), 1))
+```
+
+```{.default .salida}
+     eta peso_p10 peso_p90 efecto  se salario_sin_prog pct_mujer
+[1,]   0      1.0      1.0   32.4 7.5            197.0      39.9
+[2,]   1      1.6      0.7   23.7 7.5            169.0      53.9
+[3,]   2      2.6      0.5   27.2 7.1            151.7      63.2
+[4,]   4      6.6      0.2   27.0 7.0            139.8      70.4
+```
+
+## Python
+
+```python
+filas = []
+for eta in (0, 1, 2, 4):
+    w = (m0.mean() / m0)**eta; b = fila(top(w * S)); b.pop("pct_20_o_mas")          # w: peso social de un dólar
+    filas.append(dict(eta=eta, peso_p10=np.quantile(w, .9), peso_p90=np.quantile(w, .1), **b))
+print(pd.DataFrame(filas).round(1).to_string(index=False))
+```
+
+```{.default .salida}
+ eta  peso_p10  peso_p90  efecto  se  salario_sin_prog  pct_mujer
+   0       1.0       1.0    37.9 7.3             200.3       38.8
+   1       1.5       0.7    29.5 6.8             178.1       51.9
+   2       2.2       0.5    29.2 6.5             162.3       61.9
+   4       4.7       0.3    25.4 6.4             151.0       70.2
+```
+:::
+
+El salario de los elegidos baja de unos 200 a unos 170 a 178 dólares con $\eta=1$, y el efecto estimado se reduce entre 8 y 9 dólares. El error estándar de cada efecto es de 7, así que no leas demasiado en las diferencias entre filas. Lo que sí es claro es cómo cambia **la composición** del grupo.
+
+::: {.callout-tip title="Cómo presentarlo a quien decide"}
+No escojas tú el $\eta$. Muestra la tabla y deja a la vista el intercambio: "con esta regla llegamos a jóvenes más pobres y dejamos de ganar tanto". **El ML estima el menú; escoger el plato es una decisión política.**
+:::
+
+Antes de proponer una regla, responde tres preguntas:
+
+1. **¿Quién queda por fuera?** Compara a elegidos y excluidos por sexo, etnia y región, como en 3.4.
+2. **¿Se puede usar esa variable?** Algunas son ilegales o inaceptables como criterio, aunque predigan bien. Lo retomamos en 5.3.
+3. **¿Se le puede explicar a un excluido?** "El algoritmo lo dijo" no es una explicación.
+
 ## Ejercicios
 
-::: {.pendiente}
-Por escribir.
+**1. El costo, en las mismas unidades (a mano).** Un programa cuesta 10 mil dólares por persona, una sola vez. Su efecto es un aumento del salario semanal que dura $H$ años. Con una tasa de descuento del 5% anual, ¿desde qué efecto semanal se paga solo si $H=10$? ¿Y si $H=30$?
+
+::: {.callout-tip collapse="true" title="Solución"}
+Se busca el pago anual que, durante $H$ años, vale hoy 10 mil dólares:
+
+$$
+c_{\text{anual}}=10\,000\cdot\frac{0.05}{1-1.05^{-H}} .
+$$
+
+Con $H=10$ son 1 295 dólares al año, es decir, **24.9 por semana**. Con $H=30$ son 651 al año, **12.5 por semana**.
+
+El mismo programa, con el mismo efecto de 20 dólares, es un mal negocio en un caso y uno bueno en el otro. **La duración del efecto, que casi nunca se observa, decide.** Preséntala como escenarios.
+:::
+
+**2. Beneficio por peso gastado (computacional).** Simula 20 mil personas en que quienes más ganan son también mucho más caros de atender. Con presupuesto para el 20% del costo total, compara tres órdenes: por $\tau$, por $\tau/c$ y al azar.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(120); n <- 20000; x <- runif(n); tau <- 5 + 10 * x; costo <- 20 + 180 * x^2      # quien más gana cuesta mucho más
+presupuesto <- 0.2 * sum(costo)
+gasta <- function(prioridad) { o <- order(-prioridad); s <- cumsum(costo[o]) <= presupuesto
+  c(personas = sum(s), efecto_por_persona = mean(tau[o][s]), efecto_total = sum(tau[o][s])) }
+print(round(rbind(por_efecto = gasta(tau), por_efecto_sobre_costo = gasta(tau / costo), azar = gasta(runif(n))), 1))
+```
+
+```{.default .salida}
+                       personas efecto_por_persona efecto_total
+por_efecto                 1723               14.6      25101.0
+por_efecto_sobre_costo     9507                7.4      70136.4
+azar                       3993               10.0      39926.8
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd
+rng = np.random.default_rng(120); n = 20_000; x = rng.uniform(size=n); tau, costo = 5 + 10 * x, 20 + 180 * x**2   # quien más gana cuesta mucho más
+presupuesto = 0.2 * costo.sum()
+def gasta(prioridad):
+    o = np.argsort(-prioridad); s = np.cumsum(costo[o]) <= presupuesto
+    return dict(personas=s.sum(), efecto_por_persona=tau[o][s].mean(), efecto_total=tau[o][s].sum())
+print(pd.DataFrame({"por_efecto": gasta(tau), "por_efecto_sobre_costo": gasta(tau / costo), "azar": gasta(rng.uniform(size=n))}).T.round(1).to_string())
+```
+
+```{.default .salida}
+                        personas  efecto_por_persona  efecto_total
+por_efecto                1726.0                14.6       25128.4
+por_efecto_sobre_costo    9524.0                 7.4       70206.0
+azar                      3959.0                10.0       39673.4
+```
+:::
+
+Ordenar por efecto da el mayor efecto *por persona* y el **peor total**, incluso peor que el azar: gasta el presupuesto en pocas personas caras. Ordenar por $\tau/c$ casi triplica el resultado. Con costos distintos, la prioridad es el efecto **por peso gastado**. En 5.4 se generaliza a varias restricciones.
+:::
+
+**3. ¿Cuánto error aguanta la regla? (computacional).** Simula efectos con media 20 y desviación 10, y un costo de 15. Aplica la regla $\hat\tau>15$ agregando cada vez más error al CATE. ¿Desde cuándo es mejor tratar a todos?
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(121); n <- 1e5; tau <- rnorm(n, 20, 10)                  # efectos verdaderos; costo 15
+f <- function(s) { h <- tau + rnorm(n, 0, s); mean((h > 15) * (tau - 15)) }                 # CATE estimado con error s
+print(round(data.frame(error_del_CATE = c(0, 5, 10, 20, 40), regla = sapply(c(0, 5, 10, 20, 40), f), todos = mean(tau - 15)), 2), row.names = FALSE)
+```
+
+```{.default .salida}
+ error_del_CATE regla todos
+              0  7.01  5.04
+              5  6.61  5.04
+             10  5.87  5.04
+             20  4.69  5.04
+             40  3.75  5.04
+```
+
+## Python
+
+```python
+rng = np.random.default_rng(121); n = 100_000; tau = rng.normal(20, 10, n)                 # efectos verdaderos; costo 15
+f = lambda s: np.mean((tau + rng.normal(0, 1, n) * s > 15) * (tau - 15))                   # CATE estimado con error s
+print(pd.DataFrame([(s, f(s), np.mean(tau - 15)) for s in (0, 5, 10, 20, 40)], columns=["error_del_CATE", "regla", "todos"]).round(2).to_string(index=False))
+```
+
+```{.default .salida}
+ error_del_CATE  regla  todos
+              0   6.99   5.03
+              5   6.60   5.03
+             10   5.86   5.03
+             20   4.71   5.03
+             40   3.73   5.03
+```
+:::
+
+Con un error de 20, el doble de la heterogeneidad real, ya es mejor tratar a todos. El problema no es solo el ruido, sino usarlo **sin encogerlo**. La mejor predicción a partir de $\hat\tau$ es $20+\lambda(\hat\tau-20)$, con $\lambda=\sigma^2_\tau/(\sigma^2_\tau+\sigma^2_{\text{error}})$, que con mucho ruido se acerca al promedio. Con ese encogimiento la regla nunca pierde frente a tratar a todos. Es lo que hace la calibración de 3.4.
+:::
+
+**4. ¿Necesidad o beneficio? (conceptual).** Di si esperas que coincidan y por qué: (a) alimentación escolar; (b) becas universitarias por mérito; (c) tutorías para estudiantes en riesgo de perder el año; (d) crédito para microempresas.
+
+::: {.callout-tip collapse="true" title="Solución"}
+No hay una respuesta segura sin datos. Son hipótesis razonables:
+
+- (a) Probablemente **coinciden**: el efecto sobre la nutrición es mayor en quien come peor.
+- (b) Probablemente **no**: los mejores estudiantes tal vez habrían ido a la universidad de todos modos, y su efecto es pequeño aunque su resultado sea alto.
+- (c) Puede tener forma de **U invertida**: quien va muy bien no la necesita y a quien va muy mal no le alcanza.
+- (d) Probablemente **se oponen**: rinde más donde ya hay negocio, y prestarle a quien no puede pagar lo deja peor.
+:::
+
+**5. Tu propio $\eta$ (discusión).** En grupos de tres, escojan un $\eta$ para Job Corps con la última tabla y escriban en tres frases cómo se lo justificarían al ministro y a un joven excluido.
+
+::: {.callout-tip collapse="true" title="Pista"}
+Traduzcan $\eta$ a una frase: con $\eta=1$, "un dólar para quien gana 100 vale el doble que para quien gana 200"; con $\eta=2$, cuatro veces. Si nadie en el grupo defiende esa frase en voz alta, ese no es su $\eta$.
 :::
 
 ## Para leer más
 
-::: {.pendiente}
-Por escribir.
-:::
+- @haushofer2025, sobre focalizar por impacto o por carencia.
+- @kitagawa2018, sobre cómo escoger a quién tratar maximizando el bienestar en la muestra.
+- @manski2004, el artículo que planteó la asignación de tratamientos como un problema de decisión estadística.

@@ -1,4 +1,4 @@
-"""Genera las figuras de los módulos 2 y 3. Uso: python codigo/figuras.py (desde la raíz del libro)."""
+"""Genera las figuras de los módulos 2, 3 y 5. Uso: python codigo/figuras.py (desde la raíz del libro)."""
 import numpy as np, matplotlib as mpl, matplotlib.pyplot as plt
 from matplotlib.patches import Circle, Polygon, FancyArrowPatch, FancyBboxPatch, Rectangle
 mpl.use("Agg")
@@ -115,3 +115,37 @@ r = np.array([(m.params[1], m.bse[1]) for m in (sm.OLS(j[v].to_numpy(), Z).fit(c
 f, a = plt.subplots(figsize=(7, 3.6)); x = np.arange(4); c = [T, G, V, V]; a.axhline(0, color=C, lw=.8); a.plot(x, r[:, 0], color=G, lw=1.4, ls=":")
 a.vlines(x, r[:, 0]-1.96*r[:, 1], r[:, 0]+1.96*r[:, 1], color=c, lw=3); a.scatter(x, r[:, 0], color=c, s=60, zorder=3); a.set_xticks(x, ["Trimestre 4", "Año 2", "Año 3", "Año 4"]); a.set_xlim(-.4, 3.4)
 a.set_ylabel("Dólares por semana"); a.text(.12, -17, "estudian,\nno trabajan", color=T, weight="bold"); a.text(2.88, 21, "rinde la\nformación", color=V, weight="bold", ha="right"); guarda(f, "job-corps-tiempo")
+# 5.1 necesidad y beneficio
+rng = np.random.default_rng(5); x, y = rng.uniform(0, 1, (2, 260)); f, ax = plt.subplots(1, 3, figsize=(10.5, 3.7), sharey=True)
+for a, r, t in zip(ax, (x > .7, y > .7, x + y > 1.23), ("Por necesidad", "Por beneficio", "Por una mezcla")):
+    a.scatter(x[~r], y[~r], s=16, color=G, alpha=.45, lw=0); a.scatter(x[r], y[r], s=26, color=V, lw=0); a.set_title(t); a.set_xticks([]); a.set_yticks([]); a.set_xlabel("Necesidad  →")
+ax[0].set_ylabel("Beneficio del programa  →"); f.tight_layout(); guarda(f, "necesidad-beneficio")
+# 5.1 cuánto vale focalizar según el costo (efectos normales con media 20 y desviación 10)
+from scipy.stats import norm
+c = np.linspace(0, 45, 300); z = (20-c)/10; op = (20-c)*norm.cdf(z)+10*norm.pdf(z); f, a = plt.subplots(figsize=(7.4, 3.9))
+a.fill_between(c, np.maximum(20-c, 0), op, color="#dceeeb"); a.plot(c, op, color=V, lw=2.8); a.plot(c, 20-c, color=A, lw=2.4, ls="--"); a.axhline(0, color=T, lw=2.2); a.axvline(20, color=G, lw=1, ls=":"); a.set_ylim(-8, 21)
+a.text(23.5, 4.3, "Tratar solo si τ(x) > costo", color=V, weight="bold"); a.text(26.5, -6.3, "Tratar a todos", color="#8a5800", weight="bold"); a.text(44.8, -1.9, "No tratar a nadie", color=T, weight="bold", ha="right"); a.text(19.4, 13, "costo = efecto\npromedio", color="#526b69", ha="right", va="center")
+a.annotate("aquí focalizar\nvale más", (20, 2), (7.5, 1.5), color=V, ha="center", arrowprops=dict(arrowstyle="-|>", color=V)); a.set_xlabel("Costo por persona"); a.set_ylabel("Ganancia neta por persona"); guarda(f, "valor-focalizar")
+# 5.2 valor de una política: del puntaje a la decisión
+f, a = plt.subplots(figsize=(10.2, 2.7)); a.set_xlim(0, 10.2); a.set_ylim(0, 2.7); limpia(a)
+caja(a, .05, .85, 1.7, 1, "Datos\nY, D, X", "#d5dedd"); caja(a, 2.4, .85, 2.1, 1, "Puntaje Γᵢ\nuna medida ruidosa\ndel efecto de cada uno", "#bfe0db", fs=9.5); caja(a, 5.15, .85, 2.0, 1, "Gᵢ = Γᵢ − costo\nganancia neta", "#fbe6bd")
+caja(a, 7.95, 1.55, 2.2, .95, "EVALUAR una regla:\npromedio de π(Xᵢ)·Gᵢ", V, "white", 9.5); caja(a, 7.95, .2, 2.2, .95, "APRENDER una regla:\nla π que lo maximiza", V, "white", 9.5)
+for p, q in (((1.85, 1.35), (2.3, 1.35)), ((4.6, 1.35), (5.05, 1.35)), ((7.25, 1.5), (7.85, 1.95)), ((7.25, 1.2), (7.85, .75))): flecha(a, p, q, G)
+guarda(f, "puntaje-decision")
+# 5.2 clasificación ponderada
+rng = np.random.default_rng(12); x, y = rng.uniform(0, 1, (2, 110)); g = 3.2*(x + .8*y - .9) + rng.normal(0, 1.1, 110); f, a = plt.subplots(figsize=(6.6, 4.3))
+a.fill([.9, .1, 1.05, 1.05], [0, 1.05, 1.05, 0], color="#e2f1ee", zorder=0)
+for m, c_ in ((g > 0, V), (g <= 0, T)): a.scatter(x[m], y[m], s=18+90*np.abs(g[m]), color=c_, alpha=.6, lw=0)
+a.plot([.9, .1], [0, 1.05], color=C, lw=2.4); a.set_xlim(-.03, 1.05); a.set_ylim(-.03, 1.05); a.set_xticks([]); a.set_yticks([]); a.set_xlabel("X₁"); a.set_ylabel("X₂"); a.set_title("Tamaño del punto = cuánto cuesta equivocarse"); a.text(.0, -.2, "● Gᵢ < 0: mejor no tratar", color=T, weight="bold", transform=a.transAxes); a.text(1, -.2, "● Gᵢ > 0: mejor tratar", color=V, weight="bold", ha="right", transform=a.transAxes); guarda(f, "clasificacion-ponderada")
+# 5.3 voraz contra exacto
+rng = np.random.default_rng(6); x, y = rng.uniform(-1, 1, (2, 260)); s = x*y > 0; f, ax = plt.subplots(1, 3, figsize=(10.5, 3.8), sharey=True)
+for a, t in zip(ax, ("Los datos", "Búsqueda voraz", "Búsqueda exacta")): a.scatter(x[s], y[s], s=15, color=V, lw=0); a.scatter(x[~s], y[~s], s=15, color=T, lw=0); a.set_title(t); a.set_xticks([]); a.set_yticks([]); a.set_xlim(-1, 1); a.set_ylim(-1, 1); a.set_xlabel("x₁")
+ax[0].set_ylabel("x₂"); ax[1].axvline(.83, color=C, lw=2.2, ls="--"); [ax[2].fill(*q, color="#bfe0db", zorder=0) for q in (([0, 1, 1, 0], [0, 0, 1, 1]), ([-1, 0, 0, -1], [-1, -1, 0, 0]))]; ax[2].axvline(0, color=C, lw=2.2); ax[2].axhline(0, color=C, lw=2.2)
+for a, t in zip(ax, ("verde: ayuda · rojo: perjudica", "ningún primer corte sirve:\ncorta en cualquier parte", "evalúa los dos cortes\na la vez y acierta")): a.text(0, -1.5, t, ha="center", color="#48605f")
+f.tight_layout(); guarda(f, "voraz-exacto")
+# 5.3 árbol de Job Corps
+f, a = plt.subplots(figsize=(9.6, 4.1)); a.set_xlim(0, 9.6); a.set_ylim(0, 4.1); limpia(a)
+caja(a, 3.4, 3.2, 2.8, .7, "¿Hogar de 3 o menos?", C, "white", 11, weight="bold"); caja(a, 1.1, 1.8, 2.6, .7, "¿Es hispano?", "#d5dedd"); caja(a, 5.9, 1.8, 2.6, .7, "¿Tiene 18 o menos?", "#d5dedd")
+for x, t, si in ((0, "no ofrecer\nn = 787 · −40", 0), (2.45, "OFRECER\nn = 4500 · +21", 1), (4.95, "no ofrecer\nn = 2456 · −19", 0), (7.4, "OFRECER\nn = 1497 · +19", 1)): caja(a, x+.05, .25, 2.1, .85, t, V if si else "#f6ddd6", "white" if si else "#8c2a17", weight="bold")
+for p, q, t, h in (((4.0, 3.15), (2.6, 2.6), "sí", "right"), ((5.6, 3.15), (7.0, 2.6), "no", "left"), ((1.9, 1.75), (1.2, 1.2), "sí", "right"), ((2.9, 1.75), (3.45, 1.2), "no", "left"), ((6.7, 1.75), (6.1, 1.2), "sí", "right"), ((7.7, 1.75), (8.3, 1.2), "no", "left")): flecha(a, p, q, G); a.text((p[0]+q[0])/2+(.12 if h == "left" else -.12), (p[1]+q[1])/2+.08, t, ha=h, color="#48605f")
+guarda(f, "arbol-job-corps")

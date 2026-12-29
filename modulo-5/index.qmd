@@ -6,14 +6,42 @@ title: "Módulo 5. De la evaluación a la toma de decisiones"
 A cargo de Ana María Patrón Piñerez y Alejandro Sarasti Sierra
 :::
 
-::: {.pendiente}
-Por escribir.
-:::
+Una evaluación termina con un número. Un ministerio necesita una decisión: a quién ofrecerle el programa, cuánto se gana frente a dárselo a todos y si la regla se puede defender en público. Este módulo recorre ese camino.
+
+El ejemplo principal es **Job Corps**, el experimento de formación para jóvenes de 3.5.
 
 ## Temas
 
-1. [Heterogeneidad y focalización](1-focalizacion.qmd)
-2. [AIPW y Policy Learning](2-aipw-policy-learning.qmd)
-3. [Policy Trees](3-policy-trees.qmd)
-4. [Asignación de recursos bajo restricciones](4-asignacion-recursos.qmd)
-5. [Spillovers y políticas en producción](5-spillovers-produccion.qmd)
+| | Tema | Pregunta que responde | Minutos |
+|:-:|:--|:--|--:|
+| 5.1 | [Heterogeneidad y focalización](1-focalizacion.qmd) | ¿A quién conviene ofrecerle el programa? | 55 |
+| 5.2 | [AIPW y Policy Learning](2-aipw-policy-learning.qmd) | ¿Cuánto se ganaría con una regla que nunca se aplicó? | 55 |
+| 5.3 | [Policy Trees](3-policy-trees.qmd) | ¿Cómo encuentro una regla que se pueda explicar? | 50 |
+| 5.4 | [Asignación de recursos bajo restricciones](4-asignacion-recursos.qmd) | ¿Y si hay un presupuesto y varias metas? | por escribir |
+| 5.5 | [Spillovers y políticas en producción](5-spillovers-produccion.qmd) | ¿Qué cambia al aplicarla de verdad? | por escribir |
+
+Los tres primeros suman 160 minutos y dejan 80 para los dos últimos. Los minutos incluyen uno o dos ejercicios en clase por tema.
+
+## Antes de empezar
+
+Necesitas el puntaje AIPW (2.2), el cross-fitting (2.3), los bosques causales (3.3) y, si no la has visto, una lectura rápida de 3.5.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+install.packages(c("grf", "policytree", "rpart"))
+```
+
+## Python
+
+```bash
+pip install numpy pandas scipy scikit-learn joblib econml
+```
+:::
+
+::: {.callout-note title="Sobre el código"}
+- Todo el código se ejecutó, y lo que aparece debajo de cada bloque es su salida real.
+- R y Python usan bosques y particiones distintas. En este módulo las diferencias **importan**: son parte de lo que se discute en clase.
+- La simulación de 5.2 que compara IPW y AIPW tarda varios minutos. En clase, bájala a 50 repeticiones.
+:::

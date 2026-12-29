@@ -3,45 +3,642 @@ title: "5.3 Policy Trees"
 ---
 
 ::: {.objetivo}
-**Al final de este tema podrás:** por escribir.
+**Al final de este tema podrás:**
+
+- aprender una regla de asignación que cabe en una hoja y se puede explicar;
+- programar la búsqueda exacta de un árbol de política y entender por qué supera a la voraz;
+- evaluarla con honestidad y decidir si está lista para usarse.
 :::
+
+::: {.callout-note collapse="true" appearance="simple" title="Plan de clase: 50 minutos"}
+| Bloque | Minutos |
+|:--|--:|
+| Qué es un árbol de política | 10 |
+| Búsqueda exacta desde cero | 15 |
+| Aplicación y evaluación | 15 |
+| Estabilidad, equidad y ejercicio | 10 |
+:::
+
+Código completo de este tema: [R](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/5-3.R) · [Python](https://github.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/blob/main/codigo/5-3.py)
 
 ## Motivación
 
-::: {.pendiente}
-Por escribir.
-:::
+La regla "trata si el CATE del bosque supera 15" usa miles de árboles y 18 variables. Un funcionario en una oficina regional no la puede aplicar, un juez no la puede revisar y un joven excluido no la puede discutir.
 
-## Policy Trees
+Un **árbol de política** es una regla de dos o tres preguntas que se contestan con sí o no. De paso resuelve un problema estadístico: en 5.2 vimos que las familias simples se aprenden con menos datos.
 
-::: {.pendiente}
-Por escribir.
-:::
+## Qué es un árbol de política
 
-## Ejemplo en código
+Se parece a los árboles que ya conoces, pero su objetivo es otro:
+
+| | Árbol de predicción (2.1) | Árbol causal (3.3) | **Árbol de política** |
+|:--|:--|:--|:--|
+| En cada hoja pone | Un promedio de $Y$ | Un efecto | **Una decisión** |
+| Corta para | Predecir mejor | Que los efectos difieran | **Ganar más con la decisión** |
+| Le importa el costo | No | No | **Sí** |
+
+La última fila explica la diferencia. Si en un grupo el efecto es 50 y en otro 90, el árbol causal los separa: son muy distintos. Con un costo de 15, el árbol de política **no los separa**, porque en ambos la decisión es la misma.
+
+Formalmente es la ecuación de *policy learning* de 5.2, con la familia $\Pi_L$ de los árboles de profundidad $L$. Con $G_i=\hat\Gamma_i-c$:
+
+$$
+\hat\pi=\arg\max_{\pi\in\Pi_L}\sum_i\pi(X_i)\,G_i
+=\arg\max_{\text{particiones}}\;\sum_{\text{hojas }\ell}\max\Big\{\sum_{i\in\ell}G_i,\;0\Big\}.
+$$ {#eq-policy-tree}
+
+La segunda igualdad dice que, fija la partición, la decisión de cada hoja es inmediata: **suma los $G_i$ y trata si da positivo**. Lo difícil es encontrar la partición.
+
+## Voraz o exacta
+
+CART (2.1) es **voraz**: escoge el mejor primer corte, lo congela y sigue. Puede equivocarse cuando un corte solo es útil *en combinación* con el siguiente:
+
+![Cuando la ayuda depende de la combinación de dos variables, ningún primer corte mejora nada por sí solo.](../imagenes/voraz-exacto.png){#fig-voraz}
+
+La búsqueda **exacta** prueba todos los árboles posibles. Parece imposible, pero con profundidad 2 hay un truco. Sean $S$ preguntas candidatas ("¿variable $\le$ corte?") y $B$ la matriz con $B_{is}=1$ si la persona $i$ responde sí a la pregunta $s$. Entonces
+
+$$
+M=B^\top \operatorname{diag}(G)\,B,\qquad M_{rs}=\sum_i B_{ir}\,B_{is}\,G_i .
+$$ {#eq-matriz}
+
+$M_{rs}$ es la suma de $G$ entre quienes responden sí a $r$ **y** a $s$.
+
+**Un solo producto de matrices** da la ganancia de todas las parejas de preguntas. Las otras tres esquinas salen por resta. Con $T_r=\sum_i B_{ir}G_i$ y $T=\sum_i G_i$:
+
+| Raíz $r$ | Segunda $s$ | Suma de $G$ en la hoja |
+|:-:|:-:|:--|
+| sí | sí | $M_{rs}$ |
+| sí | no | $T_r-M_{rs}$ |
+| no | sí | $T_s-M_{rs}$ |
+| no | no | $T-T_r-T_s+M_{rs}$ |
+
+Para cada raíz se escoge la mejor segunda pregunta a la izquierda y a la derecha, y luego la mejor raíz. Programado:
 
 ::: {.panel-tabset group="lenguaje"}
 ## R
 
 ```r
-# Código en R
+# Todos los árboles de profundidad 2 a la vez. B[i, s] = 1 si la persona i cumple la pregunta s ("variable <= corte")
+preguntas <- function(X, m = 9) do.call(rbind, lapply(colnames(X), function(v) {
+  t <- unique(quantile(X[, v], 1:m / (m + 1), names = FALSE)); t <- t[t < max(X[, v])]
+  if (length(t)) data.frame(var = v, corte = t) }))
+responde <- function(P, X) sapply(seq_len(nrow(P)), function(s) as.numeric(X[, P$var[s]] <= P$corte[s]))
+arbol2 <- function(X, G, P = preguntas(X), minimo = 0.05 * nrow(X)) {
+  B <- responde(P, X); si <- colSums(B * G); tot <- sum(G)
+  M <- crossprod(B, B * G)                                 # M[r, s]: suma de G entre quienes cumplen r Y s
+  N <- crossprod(B); ns <- diag(N); n <- nrow(X); k <- nrow(P)
+  hoja <- function(g) pmax(g, 0)                           # en cada hoja se trata solo si la suma es positiva
+  izq <- hoja(M) + hoja(si - M)                            # raíz r = sí, segunda pregunta s
+  der <- hoja(matrix(si, k, k, byrow = TRUE) - M) + hoja(tot - si - matrix(si, k, k, byrow = TRUE) + M)
+  izq[pmin(N, ns - N) < minimo] <- -Inf; nd <- matrix(ns, k, k, byrow = TRUE) - N
+  der[pmin(nd, n - ns - nd) < minimo] <- -Inf
+  izq <- cbind(izq, hoja(si)); der <- cbind(der, hoja(tot - si))        # última columna: no volver a preguntar
+  v <- apply(izq, 1, max) + apply(der, 1, max); v[pmin(ns, n - ns) < minimo] <- -Inf
+  r <- which.max(v); a <- list(P = P, r = r, i = which.max(izq[r, ]), d = which.max(der[r, ]), k = k)
+  B1 <- cbind(B, 1); h <- 4 - 2 * B1[, r] - ifelse(B1[, r] == 1, B1[, a$i], B1[, a$d])     # hoja 1 a 4
+  a$trata <- sapply(1:4, function(q) sum(G[h == q]) > 0); a$n <- tabulate(h, 4); a$media <- sapply(1:4, function(q) mean(G[h == q])); a
+}
+decide <- function(a, X) { B1 <- cbind(responde(a$P, X), 1)
+  a$trata[4 - 2 * B1[, a$r] - ifelse(B1[, a$r] == 1, B1[, a$i], B1[, a$d])] }
+muestra <- function(a) { q <- function(s) if (s > a$k) "(sin pregunta)" else paste0("¿", a$P$var[s], " <= ", round(a$P$corte[s], 1), "?")
+  h <- function(k) if (a$n[k] == 0) "" else sprintf("%-10s (n = %d, ganancia media %.1f)", ifelse(a$trata[k], "OFRECER", "no ofrecer"), a$n[k], a$media[k])
+  cat(q(a$r), "\n  sí ->", q(a$i), "\n        sí ->", h(1), "\n        no ->", h(2), "\n  no ->", q(a$d), "\n        sí ->", h(3), "\n        no ->", h(4), "\n") }
 ```
 
 ## Python
 
 ```python
-# Código en Python
+import numpy as np, pandas as pd
+# Todos los árboles de profundidad 2 a la vez. B[i, s] = 1 si la persona i cumple la pregunta s ("variable <= corte")
+def preguntas(X, m=9):
+    P = []
+    for v in range(X.shape[1]):
+        t = np.unique(np.quantile(X[:, v], np.arange(1, m + 1) / (m + 1))); P += [(v, c) for c in t if c < X[:, v].max()]
+    return P
+
+responde = lambda P, X: np.column_stack([X[:, v] <= c for v, c in P]).astype(float)
+
+def arbol2(X, G, P=None, minimo=0.05):
+    P = P or preguntas(X); B = responde(P, X); si, tot, n = B.T @ G, G.sum(), len(X)
+    M = B.T @ (B * G[:, None])                             # M[r, s]: suma de G entre quienes cumplen r Y s
+    N = B.T @ B; ns = np.diag(N); mi = minimo * n; hoja = lambda g: np.maximum(g, 0)   # se trata solo si la suma es positiva
+    izq = hoja(M) + hoja(si[:, None] - M)                  # raíz r = sí, segunda pregunta s
+    der = hoja(si[None, :] - M) + hoja(tot - si[:, None] - si[None, :] + M)
+    nd = ns[None, :] - N
+    izq[np.minimum(N, ns[:, None] - N) < mi] = -np.inf; der[np.minimum(nd, n - ns[:, None] - nd) < mi] = -np.inf
+    izq = np.column_stack([izq, hoja(si)]); der = np.column_stack([der, hoja(tot - si)])   # última columna: no volver a preguntar
+    v = izq.max(1) + der.max(1); v[np.minimum(ns, n - ns) < mi] = -np.inf
+    r = int(v.argmax()); a = dict(P=P, r=r, i=int(izq[r].argmax()), d=int(der[r].argmax())); h = en_hoja(a, X)
+    a["n"] = np.bincount(h, minlength=4); suma = np.bincount(h, G, 4); a["trata"], a["media"] = suma > 0, suma / np.maximum(a["n"], 1)
+    return a
+
+def en_hoja(a, X):                                         # hoja 0 a 3
+    B = np.column_stack([responde(a["P"], X), np.ones(len(X))]); r = B[:, a["r"]]
+    return (3 - 2 * r - np.where(r == 1, B[:, a["i"]], B[:, a["d"]])).astype(int)
+
+decide = lambda a, X: a["trata"][en_hoja(a, X)]
+
+def muestra(a, nombres):
+    q = lambda s: "(sin pregunta)" if s == len(a["P"]) else f"¿{nombres[a['P'][s][0]]} <= {a['P'][s][1]:.1f}?"
+    h = lambda k: "" if a["n"][k] == 0 else f"{'OFRECER' if a['trata'][k] else 'no ofrecer':10} (n = {a['n'][k]}, ganancia media {a['media'][k]:.1f})"
+    print(q(a["r"]), "\n  sí ->", q(a["i"]), "\n        sí ->", h(0), "\n        no ->", h(1), "\n  no ->", q(a["d"]), "\n        sí ->", h(2), "\n        no ->", h(3))
 ```
 :::
 
+Un caso extremo: el programa ayuda si $x_1$ y $x_2$ tienen el mismo signo y perjudica si no.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(96); n <- 4000
+X <- matrix(runif(n * 5, -1, 1), n, dimnames = list(NULL, paste0("x", 1:5)))
+tau <- ifelse(X[, 1] * X[, 2] > 0, 1, -1)                  # ayuda si x1 y x2 tienen el mismo signo; si no, perjudica
+D <- rbinom(n, 1, 0.5); G <- 2 * (2 * D - 1) * (tau * D + rnorm(n))
+library(rpart)
+voraz <- rpart(G ~ ., data.frame(X), control = rpart.control(maxdepth = 2, cp = 0, minbucket = 200))
+a <- arbol2(X, G); muestra(a)
+cat("Ganancia real por persona. Óptima: 0.5  Árbol voraz:", round(mean((predict(voraz) > 0) * tau), 2), "  Árbol exacto:", round(mean(decide(a, X) * tau), 2), "\n")
+```
+
+```{.default .salida}
+¿x1 <= 0?
+  sí -> ¿x2 <= 0?
+        sí -> OFRECER    (n = 977, ganancia media 1.0)
+        no -> no ofrecer (n = 1023, ganancia media -1.0)
+  no -> ¿x2 <= 0?
+        sí -> no ofrecer (n = 1023, ganancia media -0.9)
+        no -> OFRECER    (n = 977, ganancia media 0.9)
+Ganancia real por persona. Óptima: 0.5  Árbol voraz: 0.01   Árbol exacto: 0.48
+```
+
+## Python
+
+```python
+from sklearn.tree import DecisionTreeRegressor
+rng = np.random.default_rng(96); n = 4000; X = rng.uniform(-1, 1, (n, 5))
+tau = np.where(X[:, 0] * X[:, 1] > 0, 1, -1)               # ayuda si x1 y x2 tienen el mismo signo; si no, perjudica
+D = rng.binomial(1, 0.5, n); G = 2 * (2 * D - 1) * (tau * D + rng.normal(size=n))
+voraz = DecisionTreeRegressor(max_depth=2, min_samples_leaf=200, random_state=0).fit(X, G)
+a = arbol2(X, G); muestra(a, [f"x{i}" for i in range(1, 6)])
+print("Ganancia real por persona. Óptima: 0.5  Árbol voraz:", np.mean((voraz.predict(X) > 0) * tau).round(2), "  Árbol exacto:", np.mean(decide(a, X) * tau).round(2))
+```
+
+```{.default .salida}
+¿x1 <= 0.0?
+  sí -> ¿x2 <= -0.0?
+        sí -> OFRECER    (n = 985, ganancia media 1.0)
+        no -> no ofrecer (n = 1015, ganancia media -1.0)
+  no -> ¿x2 <= -0.0?
+        sí -> no ofrecer (n = 1015, ganancia media -1.1)
+        no -> OFRECER    (n = 985, ganancia media 1.0)
+Ganancia real por persona. Óptima: 0.5  Árbol voraz: 0.0   Árbol exacto: 0.48
+```
+:::
+
+El árbol voraz no gana nada: ningún primer corte mejora la situación, así que corta en cualquier parte. El exacto encuentra la regla.
+
+::: {.callout-note title="¿Hasta qué profundidad?"}
+El trabajo de la búsqueda exacta crece más o menos como (personas × variables) elevado a la profundidad. Profundidad 2 toma segundos o minutos; 3 ya es lenta con pocas miles de personas. Dos salidas: mirar solo algunos cortes, como aquí con los deciles, o una búsqueda **híbrida**, que mira varios niveles adelante sin llegar al final (`hybrid_policy_tree` en R).
+:::
+
+## Job Corps
+
+Los mismos puntajes netos de 5.2, con el costo supuesto de 15 dólares por semana:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(grf)
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+j <- read.csv(paste0(url, "job_corps.csv")); Y <- j$earny4; D <- j$assignment; n <- nrow(j)
+X <- as.matrix(j[, 8:ncol(j)]); e <- ave(D, X[, "female"])
+puntajes <- function(i, seed = 97, ...) {                  # puntajes AIPW netos usando solo las filas i
+  cf <- causal_forest(X[i, ], Y[i], D[i], W.hat = e[i], num.trees = 1000, seed = seed, ...); list(G = get_scores(cf) - 15, cf = cf) }
+set.seed(97); f <- sample(rep(1:5, length.out = n))
+G <- puntajes(1:n, clusters = f)$G
+```
+
+## Python
+
+```python
+from econml.grf import CausalForest
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import KFold
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+j = pd.read_csv(url + "job_corps.csv"); Y, D, n = j.earny4.to_numpy(float), j.assignment.to_numpy(float), len(j)
+Xd = j.iloc[:, 7:]; X = Xd.to_numpy(float); e = j.groupby("female").assignment.transform("mean").to_numpy()
+rf = lambda: RandomForestRegressor(200, min_samples_leaf=20, max_features=1/3, n_jobs=-1, random_state=1, oob_score=True)
+
+def puntajes(i, semilla=97):                               # puntajes AIPW netos usando solo las filas i
+    m1, m0 = np.zeros((2, len(i))); Xi, Yi, Di, ei = X[i], Y[i], D[i], e[i]
+    for tr, te in KFold(5, shuffle=True, random_state=semilla).split(Xi):
+        t1, t0 = tr[Di[tr] == 1], tr[Di[tr] == 0]
+        m1[te], m0[te] = rf().fit(Xi[t1], Yi[t1]).predict(Xi[te]), rf().fit(Xi[t0], Yi[t0]).predict(Xi[te])
+    return m1 - m0 + Di * (Yi - m1) / ei - (1 - Di) * (Yi - m0) / (1 - ei) - 15
+
+G = puntajes(np.arange(n))
+```
+:::
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+a <- arbol2(X, G); muestra(a)
+```
+
+```{.default .salida}
+¿hhsize <= 3?
+  sí -> ¿hispanic <= 0?
+        sí -> OFRECER    (n = 4500, ganancia media 20.8)
+        no -> no ofrecer (n = 787, ganancia media -40.0)
+  no -> ¿age <= 18?
+        sí -> no ofrecer (n = 2456, ganancia media -18.8)
+        no -> OFRECER    (n = 1497, ganancia media 19.2)
+```
+
+## Python
+
+```python
+a = arbol2(X, G); muestra(a, Xd.columns)
+```
+
+```{.default .salida}
+¿hhsize <= 3.0?
+  sí -> ¿hispanic <= 0.0?
+        sí -> OFRECER    (n = 4500, ganancia media 21.7)
+        no -> no ofrecer (n = 787, ganancia media -40.7)
+  no -> ¿age <= 18.0?
+        sí -> no ofrecer (n = 2456, ganancia media -18.8)
+        no -> OFRECER    (n = 1497, ganancia media 18.4)
+```
+:::
+
+![El árbol aprendido. Bajo cada decisión, el número de jóvenes y la ganancia media por joven en dólares por semana.](../imagenes/arbol-job-corps.png){#fig-arbol-jc width=90%}
+
+R y Python llegan al **mismo árbol**. En los hogares pequeños se ofrece, salvo a los jóvenes hispanos; en los grandes, solo a los mayores de 18. Sin mirar más, se podría recomendar. Pero falta mucho por revisar.
+
+### Con paquetes
+
+En R, `policytree` [@sverdrup2020] hace la búsqueda exacta. En Python, `econml` tiene `PolicyTree`, que es **voraz**:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(policytree)
+pt <- policy_tree(X, cbind(no_ofrecer = 0, ofrecer = G), depth = 2, split.step = 10, min.node.size = 460); print(pt)
+cat("Coincide con el nuestro en el", round(100 * mean((predict(pt, X) == 2) == decide(a, X))), "% de los jóvenes\n")
+```
+
+```{.default .salida}
+policy_tree object
+Tree depth:  2
+Actions:  1: no_ofrecer 2: ofrecer
+Variable splits:
+(1) split_variable: hhsize  split_value: 3
+  (2) split_variable: hispanic  split_value: 0
+    (4) * action: 2
+    (5) * action: 1
+  (3) split_variable: age  split_value: 18
+    (6) * action: 1
+    (7) * action: 2
+Coincide con el nuestro en el 100 % de los jóvenes
+```
+
+## Python
+
+```python
+from econml.policy import PolicyTree
+pt = PolicyTree(max_depth=2, min_samples_leaf=460, honest=False, random_state=0).fit(X, np.column_stack([np.zeros(n), G]))
+print("Ganancia en la muestra. PolicyTree (voraz):", np.mean((pt.predict(X) == 1) * G).round(2), "  Nuestro árbol exacto:", np.mean(decide(a, X) * G).round(2))
+```
+
+```{.default .salida}
+Ganancia en la muestra. PolicyTree (voraz): 11.26   Nuestro árbol exacto: 13.56
+```
+:::
+
+En R el paquete confirma nuestro código: coincide para todos los jóvenes. En Python el voraz alcanza 11.3 y el exacto 13.6. Para un árbol de profundidad 2, usa la función de esta página.
+
+## ¿Funciona de verdad?
+
+Los 13 dólares están calculados en los mismos datos que escogieron el árbol: tienen la maldición del ganador de 5.2. Repetimos **todo el proceso** (puntajes y árbol) sin un grupo, y evaluamos ahí:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+P2 <- plug <- P2s <- logical(n); sens <- c("female", "white", "black", "hispanic", "english")
+for (k in 1:5) { tr <- which(f != k); te <- which(f == k)
+  h <- puntajes(tr, seed = 97 + k)                         # todo se aprende sin mirar el pliegue k
+  P2[te]  <- decide(arbol2(X[tr, ], h$G), X[te, ])
+  Xs <- X[, !(colnames(X) %in% sens)]; P2s[te] <- decide(arbol2(Xs[tr, ], h$G), Xs[te, ])
+  plug[te] <- predict(h$cf, X[te, ])$predictions > 15 }
+valor <- function(p) { d <- p * G - G; c(pct_tratado = 100 * mean(p), ganancia = mean(p * G), se = sd(p * G) / sqrt(n), vs_todos = mean(d), se_dif = sd(d) / sqrt(n)) }
+print(round(rbind(todos = valor(rep(1, n)), `árbol, en su propia muestra` = valor(decide(a, X)), `árbol, evaluado fuera` = valor(P2),
+                  `árbol sin sexo ni etnia` = valor(P2s), `bosque: CATE > costo` = valor(plug)), 2))
+```
+
+```{.default .salida}
+                            pct_tratado ganancia   se vs_todos se_dif
+todos                            100.00     4.84 3.93     0.00   0.00
+árbol, en su propia muestra       64.90    13.25 3.19     8.41   2.29
+árbol, evaluado fuera             64.90    13.25 3.19     8.41   2.29
+árbol sin sexo ni etnia           56.74     9.08 2.99     4.24   2.55
+bosque: CATE > costo              58.91     7.49 3.15     2.65   2.35
+```
+
+## Python
+
+```python
+P2, P2s, plug = np.zeros((3, n), bool); sens = ["female", "white", "black", "hispanic", "english"]; Xs = Xd.drop(columns=sens).to_numpy(float)
+for k, (tr, te) in enumerate(KFold(5, shuffle=True, random_state=97).split(X)):
+    h = puntajes(tr, 98 + k)                               # todo se aprende sin mirar el pliegue k
+    P2[te], P2s[te] = decide(arbol2(X[tr], h), X[te]), decide(arbol2(Xs[tr], h), Xs[te])
+    plug[te] = CausalForest(1000, min_samples_leaf=10, n_jobs=-1, random_state=1).fit(
+        X[tr], D[tr] - e[tr], Y[tr] - rf().fit(X[tr], Y[tr]).oob_prediction_).predict(X[te])[:, 0] > 15
+
+def valor(p):
+    p = np.asarray(p, float); d = p * G - G; se = lambda v: v.std(ddof=1) / np.sqrt(n)
+    return dict(pct_tratado=100 * p.mean(), ganancia=(p * G).mean(), se=se(p * G), vs_todos=d.mean(), se_dif=se(d))
+print(pd.DataFrame({"todos": valor(np.ones(n)), "árbol, en su propia muestra": valor(decide(a, X)), "árbol, evaluado fuera": valor(P2),
+                    "árbol sin sexo ni etnia": valor(P2s), "bosque: CATE > costo": valor(plug)}).T.round(2).to_string())
+```
+
+```{.default .salida}
+                             pct_tratado  ganancia    se  vs_todos  se_dif
+todos                             100.00      5.11  3.90      0.00    0.00
+árbol, en su propia muestra        64.90     13.56  3.16      8.45    2.28
+árbol, evaluado fuera              60.66      9.69  3.09      4.58    2.37
+árbol sin sexo ni etnia            57.31      7.45  3.10      2.34    2.36
+bosque: CATE > costo               59.23     10.76  3.02      5.65    2.47
+```
+:::
+
+En Python la ganancia baja de 13.6 a 9.7. En R sale **exactamente igual**, 13.25. ¿No hubo sobreajuste? Lo hubo. Lo que pasó es que, con esa partición, los cinco grupos aprendieron el mismo árbol, y entonces no hay nada que descontar. Fue suerte, y se comprueba repitiendo con otras particiones:
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(99); P <- preguntas(X)
+r <- t(replicate(50, { f <- sample(rep(1:5, length.out = n)); p <- logical(n)       # otra partición cada vez
+  for (k in 1:5) { tr <- f != k; p[!tr] <- decide(arbol2(X[tr, ], G[tr], P), X[!tr, ]) }
+  c(ganancia = mean(p * G), vs_todos = mean(p * G - G)) }))
+print(round(apply(r, 2, quantile, c(0, .1, .5, .9, 1)), 1))
+```
+
+```{.default .salida}
+     ganancia vs_todos
+0%        6.1      1.3
+10%       8.6      3.7
+50%      10.2      5.4
+90%      12.2      7.4
+100%     13.3      8.4
+```
+
+## Python
+
+```python
+P = preguntas(X); r = []
+for s in range(50):                                        # otra partición cada vez
+    p = np.zeros(n, bool)
+    for tr, te in KFold(5, shuffle=True, random_state=s).split(X): p[te] = decide(arbol2(X[tr], G[tr], P), X[te])
+    r.append(((p * G).mean(), (p * G - G).mean()))
+print(pd.DataFrame(r, columns=["ganancia", "vs_todos"]).quantile([0, .1, .5, .9, 1]).round(1).to_string())
+```
+
+```{.default .salida}
+     ganancia  vs_todos
+0.0       7.9       2.7
+0.1       9.4       4.3
+0.5      11.0       5.9
+0.9      13.6       8.5
+1.0      13.6       8.5
+```
+:::
+
+La ganancia típica fuera de la muestra es de **10 a 11 dólares, no 13**, y frente a tratar a todos la ventaja típica es de 5 a 6, con un error estándar de 2.3 a 2.4. Es una mejora probable, no segura.
+
+::: {.callout-warning title="Una sola partición puede engañarte en los dos sentidos"}
+Con R habríamos anunciado 13 y con Python 10. **Reporta la mediana de muchas particiones**, igual que en DML (2.3). Para que esto fuera rápido dejamos fijos los puntajes y solo volvimos a aprender el árbol. En un trabajo final conviene repetir también los puntajes.
+:::
+
+## ¿Es estable?
+
+Un árbol de política da una impresión de certeza que no tiene. Si se remuestrean los datos 200 veces, ¿sale el mismo?
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(98); P <- preguntas(X)
+raiz <- replicate(200, { i <- sample(n, replace = TRUE); a <- arbol2(X[i, ], G[i], P); c(P$var[a$r], paste(sort(unique(c(P$var, "-")[pmin(c(a$r, a$i, a$d), nrow(P) + 1)])), collapse = " ")) })
+cat("Primera pregunta en 200 remuestreos (%):\n"); print(head(sort(round(100 * table(raiz[1, ]) / 200), decreasing = TRUE), 6))
+usa <- sapply(colnames(X), function(v) mean(grepl(paste0("\\b", v, "\\b"), raiz[2, ])))
+cat("Variables que aparecen en algún lugar del árbol (%):\n"); print(round(100 * sort(usa, decreasing = TRUE)[1:6]))
+```
+
+```{.default .salida}
+Primera pregunta en 200 remuestreos (%):
+
+      hhsize          age       health         educ     hispanic welfarechild
+          42           20           20            4            4            4
+Variables que aparecen en algún lugar del árbol (%):
+     age   hhsize hispanic   health  educmum   mwearn
+      74       62       46       38       20        8
+```
+
+## Python
+
+```python
+rng = np.random.default_rng(98); P = preguntas(X); raiz, usa = [], []
+for _ in range(200):
+    i = rng.integers(0, n, n); b = arbol2(X[i], G[i], P)
+    raiz.append(Xd.columns[P[b["r"]][0]]); usa += list({Xd.columns[P[s][0]] for s in (b["r"], b["i"], b["d"]) if s < len(P)})
+print("Primera pregunta en 200 remuestreos (%):"); print((pd.Series(raiz).value_counts() / 2).round().astype(int).head(6).to_string())
+print("Variables que aparecen en algún lugar del árbol (%):"); print((pd.Series(usa).value_counts() / 2).round().astype(int).head(6).to_string())
+```
+
+```{.default .salida}
+Primera pregunta en 200 remuestreos (%):
+hhsize          50
+health          19
+age             18
+educmum          4
+welfarechild     3
+hispanic         2
+Variables que aparecen en algún lugar del árbol (%):
+age         80
+hhsize      68
+hispanic    55
+health      34
+educmum     16
+mwearn       8
+```
+:::
+
+No. La primera pregunta es el tamaño del hogar entre 42% y 50% de las veces; en las demás es la edad, la salud u otra. La **edad** es la que más aparece, aunque no sea la primera.
+
+Cómo leerlo:
+
+- Muchos árboles distintos ganan casi lo mismo. El que ves es *uno* de los buenos, no "el" verdadero.
+- **No interpretes el árbol como una explicación.** Que corte por tamaño del hogar no significa que este *cause* un mayor efecto.
+- Aprovecha la libertad: entre árboles parecidos, escoge el que use variables fáciles de verificar y de defender.
+
+## Lo que el árbol no debe usar
+
+El árbol propone **negar el programa a jóvenes hispanos** de hogares pequeños. Los datos lo sugieren: en 3.5 su efecto era cercano a cero, y el informe oficial no pudo explicarlo. ¿Se debe hacer?
+
+No, por dos razones distintas:
+
+- **Legal y ética.** Excluir de un programa público por origen étnico es discriminación, tenga la ganancia que tenga, y en muchos países es ilegal.
+- **Estadística.** Es un subgrupo de 787 personas escogido entre muchos.
+
+La respuesta correcta a "aquí no funciona" suele ser **averiguar por qué y arreglarlo**, no excluir. La fila *sin sexo ni etnia* de la tabla anterior muestra lo que cuesta quitar esas variables: de 2 a 4 dólares por joven en esta partición. Ese es el precio de la restricción, y ahora se puede discutir con un número.
+
+::: {.callout-important title="Quitar la variable no basta"}
+Otras características, como el barrio o el tamaño del hogar, pueden hacer de sustituto. Revisa siempre **la composición** de los elegidos, como en 3.4 y 5.1, aunque la regla no mencione el grupo.
+:::
+
+Antes de llevar un árbol a la práctica:
+
+| Pregunta | Qué revisar |
+|:--|:--|
+| ¿Gana más que tratar a todos? | Diferencia y error estándar, fuera de la muestra |
+| ¿Es estable? | Remuestreos y particiones |
+| ¿Se puede aplicar? | Las variables existen y se verifican al decidir, no después |
+| ¿Se puede manipular? | Un corte público en "hogar de 3 o menos" invita a declarar 3 |
+| ¿Es aceptable? | Variables prohibidas, sustitutos y composición |
+| ¿Sirve en otro lugar? | Estos son jóvenes de EE. UU. en los noventa |
+
+Si queda duda, y aquí queda, lo mejor es un **piloto**: aplicar la regla en unas oficinas y tratar a todos en otras, por sorteo. En 5.5 se ve cómo.
+
 ## Ejercicios
 
-::: {.pendiente}
-Por escribir.
+**1. El costo cambia las preguntas (computacional).** Aprende el árbol con costos de 0, 15 y 30 dólares. ¿A cuántos se les ofrece? ¿Hace las mismas preguntas? Para que sea rápido, calcula los puntajes con regresiones lineales.
+
+::: {.callout-tip collapse="true" title="Solución"}
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+library(policytree)
+url <- "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+j <- read.csv(paste0(url, "job_corps.csv")); Y <- j$earny4; D <- j$assignment; X <- as.matrix(j[, 8:ncol(j)]); e <- ave(D, X[, "female"])
+m1 <- predict(lm(Y ~ ., data.frame(X, Y), subset = D == 1), data.frame(X)); m0 <- predict(lm(Y ~ ., data.frame(X, Y), subset = D == 0), data.frame(X))
+G <- m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)                 # AIPW con regresiones: rápido, y válido por el sorteo
+for (k in c(0, 15, 30)) { a <- policy_tree(X, cbind(0, G - k), depth = 2, split.step = 10, min.node.size = 460); p <- predict(a, X) == 2
+  cat("Costo", k, ": se ofrece al", round(100 * mean(p)), "%. Preguntas:", unique(unlist(lapply(a$nodes, function(z) if (!z$is_leaf) colnames(X)[z$split_variable]))), "\n") }
+```
+
+```{.default .salida}
+Costo 0 : se ofrece al 65 %. Preguntas: hhsize hispanic age
+Costo 15 : se ofrece al 65 %. Preguntas: hhsize hispanic age
+Costo 30 : se ofrece al 32 %. Preguntas: health hhsize age
+```
+
+## Python
+
+```python
+import numpy as np, pandas as pd
+from sklearn.linear_model import LinearRegression
+from econml.policy import PolicyTree
+url = "https://raw.githubusercontent.com/anamariapatron/-Machine-Learning-Aplicado-a-la-Evaluaci-n-de-Impacto-/main/datos/"
+j = pd.read_csv(url + "job_corps.csv"); Y, D, X = j.earny4.to_numpy(float), j.assignment.to_numpy(float), j.iloc[:, 7:]
+e = j.groupby("female").assignment.transform("mean").to_numpy()
+m1, m0 = [LinearRegression().fit(X[D == d], Y[D == d]).predict(X) for d in (1, 0)]
+G = m1 - m0 + D * (Y - m1) / e - (1 - D) * (Y - m0) / (1 - e)      # AIPW con regresiones: rápido, y válido por el sorteo
+for k in (0, 15, 30):
+    a = PolicyTree(max_depth=2, min_samples_leaf=460, honest=False, random_state=0).fit(X.to_numpy(float), np.column_stack([np.zeros(len(Y)), G - k]))
+    q = sorted({X.columns[v] for v in a.tree_.feature if v >= 0}); p = a.predict(X.to_numpy(float)) == 1
+    print("Costo", k, ": se ofrece al", round(100 * p.mean()), "%. Preguntas:", *q)
+```
+
+```{.default .salida}
+Costo 0 : se ofrece al 90 %. Preguntas: educ hispanic
+Costo 15 : se ofrece al 56 %. Preguntas: educ hhsize hispanic
+Costo 30 : se ofrece al 19 %. Preguntas: age educmum health
+```
+:::
+
+Al subir el costo se ofrece a menos jóvenes y **cambian las preguntas**: el árbol busca otra frontera. R y Python difieren porque `PolicyTree` es voraz. Moraleja: no se aprende una regla y después se le pone el costo. El costo entra desde el principio.
+:::
+
+**2. Más de dos opciones (computacional).** Simula tres opciones asignadas al azar: nada, capacitación (ayuda si $x_1>0$) y subsidio (ayuda si $x_2>0$). Aprende un árbol que escoja la mejor.
+
+::: {.callout-tip collapse="true" title="Solución"}
+El puntaje deja de ser una resta: hay **una columna por opción**, y en cada hoja se escoge la de mayor suma.
+
+::: {.panel-tabset group="lenguaje"}
+## R
+
+```r
+set.seed(124); n <- 6000; X <- matrix(runif(n * 4, -1, 1), n); W <- sample(0:2, n, TRUE)      # 0: nada, 1: capacitación, 2: subsidio
+efecto <- cbind(0, 2 * X[, 1], ifelse(X[, 2] > 0, 1, -1)); Y <- X[, 3] + efecto[cbind(1:n, W + 1)] + rnorm(n)
+G <- sapply(0:2, function(w) (W == w) * Y * 3)                                 # puntaje IPW de cada opción, con probabilidad 1/3
+a <- policy_tree(X, G, depth = 2, split.step = 20); p <- predict(a, X)
+real <- function(p) mean(efecto[cbind(1:n, p)])
+print(round(c(todos_capacitacion = real(rep(2, n)), todos_subsidio = real(rep(3, n)), arbol = real(p), optimo = mean(apply(efecto, 1, max))), 2))
+cat("Personas por opción (nada, capacitación, subsidio):", tabulate(p, 3), "\n")
+```
+
+```{.default .salida}
+todos_capacitacion     todos_subsidio              arbol             optimo
+             -0.01               0.03               0.81               0.82
+Personas por opción (nada, capacitación, subsidio): 1620 1860 2520
+```
+
+## Python
+
+```python
+rng = np.random.default_rng(124); n = 6000; X, W = rng.uniform(-1, 1, (n, 4)), rng.integers(0, 3, n)      # 0: nada, 1: capacitación, 2: subsidio
+efecto = np.column_stack([np.zeros(n), 2 * X[:, 0], np.where(X[:, 1] > 0, 1, -1)]); Y = X[:, 2] + efecto[np.arange(n), W] + rng.normal(size=n)
+G = np.column_stack([(W == w) * Y * 3 for w in range(3)])          # puntaje IPW de cada opción, con probabilidad 1/3
+p = PolicyTree(max_depth=2, min_samples_leaf=100, honest=False, random_state=0).fit(X, G).predict(X)
+real = lambda p: efecto[np.arange(n), p].mean()
+print(pd.Series(dict(todos_capacitacion=real(np.ones(n, int)), todos_subsidio=real(np.full(n, 2)), arbol=real(p), optimo=efecto.max(1).mean())).round(2).to_string())
+print("Personas por opción (nada, capacitación, subsidio):", np.bincount(p, minlength=3))
+```
+
+```{.default .salida}
+todos_capacitacion    0.00
+todos_subsidio       -0.00
+arbol                 0.81
+optimo                0.82
+Personas por opción (nada, capacitación, subsidio): [1627 2190 2183]
+```
+:::
+
+Ninguna opción sirve para todos: en promedio ambas dan cero. El árbol gana 0.81 de 0.82 posibles. Es el caso de @zhou2023, y el más común en la práctica: la decisión no es "sí o no", sino *cuál* programa.
+:::
+
+**3. La decisión de una hoja (a mano).** Una hoja tiene cinco personas con $\hat\Gamma_i = 60, -20, 30, 5, 10$ y el costo es 15. ¿Se trata? ¿Y si el costo es 20? ¿Qué pasa si se decide por mayoría, según cuántos tienen $\hat\Gamma_i>15$?
+
+::: {.callout-tip collapse="true" title="Solución"}
+La suma es 85, un promedio de 17. Con costo 15 se trata: la ganancia es $85-75=10$. Con 20 no: $85-100=-15$. Por mayoría no se trataría en ningún caso, porque solo dos de cinco superan 15. La mayoría ignora **cuánto** gana cada uno, que es lo que hacen los pesos $|G_i|$ de 5.2.
+:::
+
+**4. Árbol causal contra árbol de política (conceptual).** Los efectos son: hombres jóvenes 5, hombres mayores 12, mujeres jóvenes 40, mujeres mayores 90, con grupos de igual tamaño y costo de 15. ¿Dónde hace el primer corte cada árbol? ¿Hace un segundo?
+
+::: {.callout-tip collapse="true" title="Solución"}
+**Política**: corta por sexo y termina. Todas las mujeres ganan más de 15 y ningún hombre lo logra; preguntar la edad no cambia ninguna decisión.
+
+**Causal**: también empieza por sexo (promedios de 65 y 8.5), pero sigue: separa a las mujeres por edad, porque 40 y 90 son muy distintos.
+
+Y una pregunta para la discusión: ¿aceptarías esa regla?
+:::
+
+**5. Tu informe de una página (proyecto).** Con `transferencias.csv` de 3.6, aprende un árbol de profundidad 2 y escribe una página para un ministerio: la regla en palabras, cuánto gana frente a tratar a todos, quién queda por fuera y qué te falta para recomendarla.
+
+::: {.callout-tip collapse="true" title="Pista"}
+Reutiliza `arbol2`. Estima la propensión, porque no hubo sorteo. Usa la tabla de seis preguntas como lista de chequeo, y no escondas la que salga mal: es la parte del informe que más credibilidad da.
 :::
 
 ## Para leer más
 
-::: {.pendiente}
-Por escribir.
-:::
+- @sverdrup2020, sobre el paquete `policytree`.
+- @atheywager2021, la teoría y una aplicación con árboles.
+- @zhou2023, sobre árboles con varias opciones y el algoritmo de búsqueda exacta.
