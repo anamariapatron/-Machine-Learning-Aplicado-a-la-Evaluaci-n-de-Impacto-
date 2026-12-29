@@ -16,6 +16,73 @@ Al finalizar el curso estarás en capacidad de:
 4. Construir contrafactuales con métodos de control sintético y abordar problemas de datos incompletos mediante imputación y análisis de sensibilidad.
 5. Traducir los resultados en recomendaciones de focalización y asignación de recursos, y comunicarlos en una nota de política dirigida a tomadores de decisiones.
 
+## Organización del libro {.unnumbered}
+
+El libro tiene cinco módulos. Cada uno abre con sus temas, y cada tema corresponde a una parte de la clase.
+
+::: {.mapa}
+::: {.modulo}
+[1]{.num}
+
+::: {.cuerpo}
+### [Fundamentos de la evaluación causal y Machine Learning](modulo-1/index.qmd)
+
+Resultados potenciales y contrafactuales · DAGs y supuestos de identificación · Predictive Machine Learning vs. Causal Machine Learning · A/B Testing y CUPED
+
+[Alejandro Sarasti Sierra]{.quien}
+:::
+:::
+
+::: {.modulo}
+[2]{.num}
+
+::: {.cuerpo}
+### [Machine Learning para fortalecer la estimación causal](modulo-2/index.qmd)
+
+Alta dimensionalidad y regularización · Double/Debiased Machine Learning (DML) · Cross-fitting y ortogonalidad · Aplicaciones de DML
+
+[Ana María Patrón Piñerez]{.quien}
+:::
+:::
+
+::: {.modulo}
+[3]{.num}
+
+::: {.cuerpo}
+### [Comprendiendo para quiénes funcionan las intervenciones](modulo-3/index.qmd)
+
+ATE vs. CATE · Meta-learners · Causal Tree y Causal Forest · Validación e interpretación de heterogeneidad · Un experimento real: Job Corps · Taller
+
+[Ana María Patrón Piñerez]{.quien}
+:::
+:::
+
+::: {.modulo}
+[4]{.num}
+
+::: {.cuerpo}
+### [Construcción de contrafactuales y tratamiento de datos complejos](modulo-4/index.qmd)
+
+Construcción de contrafactuales · Control Sintético y Synthetic Differences in Differences · Datos faltantes: MCAR, MAR y MNAR · Imputación y análisis de sensibilidad
+
+[Alejandro Sarasti Sierra]{.quien}
+:::
+:::
+
+::: {.modulo}
+[5]{.num}
+
+::: {.cuerpo}
+### [De la evaluación a la toma de decisiones](modulo-5/index.qmd)
+
+Heterogeneidad y focalización · AIPW y Policy Learning · Policy Trees · Asignación de recursos bajo restricciones · Spillovers y políticas en producción
+
+[Ana María Patrón Piñerez y Alejandro Sarasti Sierra]{.quien}
+:::
+:::
+
+:::
+
 ## A quién está dirigido {.unnumbered}
 
 A profesionales que trabajan en el diseño, implementación o evaluación de programas, proyectos y políticas, así como en investigación, analítica de datos, consultoría y generación de evidencia en organizaciones públicas y privadas.

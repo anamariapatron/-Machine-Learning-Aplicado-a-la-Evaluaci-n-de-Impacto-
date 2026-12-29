@@ -22,72 +22,7 @@ title: "Evaluación de Impacto con Machine Learning"
 
 Este libro acompaña un curso que integra la evaluación de impacto con herramientas modernas de Inteligencia Artificial y Machine Learning. La pregunta de fondo es **qué funciona, para quién funciona y bajo qué condiciones**.
 
-Empieza por el [prefacio](prefacio.qmd), que explica qué vas a aprender y a quién está dirigido, o conoce a los [autores](autores.qmd).
-
-## Módulos {.unnumbered}
-
-::: {.mapa}
-::: {.modulo}
-[1]{.num}
-
-::: {.cuerpo}
-### [Fundamentos de la evaluación causal y Machine Learning](modulo-1/index.qmd)
-
-Resultados potenciales y contrafactuales · DAGs y supuestos de identificación · Predictive Machine Learning vs. Causal Machine Learning · A/B Testing y CUPED
-
-[Alejandro Sarasti Sierra]{.quien}
-:::
-:::
-
-::: {.modulo}
-[2]{.num}
-
-::: {.cuerpo}
-### [Machine Learning para fortalecer la estimación causal](modulo-2/index.qmd)
-
-Alta dimensionalidad y regularización · Double/Debiased Machine Learning (DML) · Cross-fitting y ortogonalidad · Aplicaciones de DML
-
-[Ana María Patrón Piñerez]{.quien}
-:::
-:::
-
-::: {.modulo}
-[3]{.num}
-
-::: {.cuerpo}
-### [Comprendiendo para quiénes funcionan las intervenciones](modulo-3/index.qmd)
-
-ATE vs. CATE · Meta-learners · Causal Tree y Causal Forest · Validación e interpretación de heterogeneidad · Un experimento real: Job Corps · Taller
-
-[Ana María Patrón Piñerez]{.quien}
-:::
-:::
-
-::: {.modulo}
-[4]{.num}
-
-::: {.cuerpo}
-### [Construcción de contrafactuales y tratamiento de datos complejos](modulo-4/index.qmd)
-
-Construcción de contrafactuales · Control Sintético y Synthetic Differences in Differences · Datos faltantes: MCAR, MAR y MNAR · Imputación y análisis de sensibilidad
-
-[Alejandro Sarasti Sierra]{.quien}
-:::
-:::
-
-::: {.modulo}
-[5]{.num}
-
-::: {.cuerpo}
-### [De la evaluación a la toma de decisiones](modulo-5/index.qmd)
-
-Heterogeneidad y focalización · AIPW y Policy Learning · Policy Trees · Asignación de recursos bajo restricciones · Spillovers y políticas en producción
-
-[Ana María Patrón Piñerez y Alejandro Sarasti Sierra]{.quien}
-:::
-:::
-
-:::
+Empieza por el [prefacio](prefacio.qmd), que explica qué vas a aprender, cómo está organizado el libro y a quién está dirigido, o conoce a los [autores](autores.qmd).
 
 ## Cómo citar {.unnumbered}
 
