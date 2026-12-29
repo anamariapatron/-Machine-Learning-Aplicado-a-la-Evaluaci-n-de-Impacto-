@@ -49,6 +49,6 @@ span.math.display, .quarto-math-with-attribute, mjx-container[display="true"] { 
 #quarto-sidebar ul.sidebar-section .sidebar-item { margin-top: .4rem; }
 #quarto-sidebar ul.sidebar-section .menu-text { font-weight: 400; }
 #quarto-sidebar .sidebar-link.active .menu-text { color: #0f6b66; text-decoration: underline; text-underline-offset: 3px; }
-/* El panel muestra prefacio, autores, módulos y secciones (oculta portada, Referencias y Apéndices) */
-#quarto-sidebar .sidebar-menu-container > ul > li:not(.sidebar-item-section):not(:has(a[href$="prefacio.html"], a[href$="autores.html"])),
+/* El panel muestra prefacio, módulos y secciones (oculta portada, Referencias y Apéndices) */
+#quarto-sidebar .sidebar-menu-container > ul > li:not(.sidebar-item-section):not(:has(a[href$="prefacio.html"])),
 #quarto-sidebar .sidebar-menu-container > ul > li.sidebar-item-section:last-child { display: none; }

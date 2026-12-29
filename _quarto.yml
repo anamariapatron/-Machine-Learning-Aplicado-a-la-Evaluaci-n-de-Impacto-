@@ -21,7 +21,6 @@ book:
   chapters:
     - index.qmd
     - prefacio.qmd
-    - autores.qmd
     - part: modulo-1/index.qmd
       chapters:
         - modulo-1/1-resultados-potenciales.qmd

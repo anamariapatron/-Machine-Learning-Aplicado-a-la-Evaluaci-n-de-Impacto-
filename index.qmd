@@ -22,7 +22,7 @@ title: "Evaluación de Impacto con Machine Learning"
 
 Este libro acompaña un curso que integra la evaluación de impacto con herramientas modernas de Inteligencia Artificial y Machine Learning. La pregunta de fondo es **qué funciona, para quién funciona y bajo qué condiciones**.
 
-Empieza por el [prefacio](prefacio.qmd), que explica qué vas a aprender, cómo está organizado el libro y a quién está dirigido, o conoce a los [autores](autores.qmd).
+Empieza por el [prefacio](prefacio.qmd), que explica qué vas a aprender, cómo está organizado el libro, a quién está dirigido y quiénes son los autores.
 
 ## Cómo citar {.unnumbered}
 

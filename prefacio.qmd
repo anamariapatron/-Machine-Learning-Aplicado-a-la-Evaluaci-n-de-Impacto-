@@ -92,3 +92,21 @@ Será de especial interés para economistas, estadísticos, científicos de dato
 ## Conocimientos recomendados {.unnumbered}
 
 Se recomienda contar con conocimientos de estadística y regresión lineal, y manejo práctico de R o Python. **No se requiere experiencia previa en Machine Learning.** El primer módulo repasa los conceptos fundamentales de econometría y Machine Learning, para que todos los participantes partan de una base común.
+
+## Sobre los autores {.unnumbered}
+
+### Ana María Patrón Piñerez {.unnumbered}
+
+Economista, matemática y magíster en Economía de la Universidad de los Andes, con más de tres años de experiencia en consultoría. Ha sido investigadora senior en Quantil, Mary Lister Fellow en Imperial College London y Mitacs Fellow en UQAM, trabajando en modelos predictivos con machine learning, de supervivencia y de equidad algorítmica.
+
+Sus intereses de investigación se centran en la inferencia causal y la estimación de efectos mediante machine learning, con aplicaciones en evaluación de políticas públicas y en el sector financiero. Actualmente es Research Assistant en Sciences Po, donde trabaja en métodos de diferencias en diferencias para evaluación de impacto e inferencia causal.
+
+[Módulos 2, 3 y 5]{.quien} · [Página personal](https://anamariapatron.github.io/)
+
+### Alejandro Sarasti Sierra {.unnumbered}
+
+Economista e ingeniero de sistemas, actualmente cursando la maestría en Economía (PEG), con experiencia en econometría aplicada, evaluación de impacto y medición de productividad. Su trabajo se ha centrado en la estimación de la producción empresarial, los efectos de la transición demográfica y la integración de métodos de machine learning para la estimación de la informalidad.
+
+Ha desarrollado investigación en colaboración con investigadores del Banco de la República. Actualmente es profesor asistente de Microeconometría en la Universidad de los Andes.
+
+[Módulos 1, 4 y 5]{.quien}
